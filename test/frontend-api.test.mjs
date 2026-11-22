@@ -49,6 +49,11 @@ test('can queue a transaction for review later without changing its note', async
   assert.match(app, /Waiting for repayment/);
 });
 
+test('does not claim a duplicate review-later reminder was saved again', async () => {
+  const app = await fs.readFile(new URL('../frontend/src/App.svelte', import.meta.url), 'utf8');
+  assert.match(app, /result\.existing \? 'Already saved for review later\.' : 'Saved for review later\.'/);
+});
+
 test('offers Review later from ordinary Home and Summary transaction rows', async () => {
   const app = await fs.readFile(new URL('../frontend/src/App.svelte', import.meta.url), 'utf8');
   assert.match(app, /function openReviewLater\(row\)/);

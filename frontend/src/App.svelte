@@ -248,7 +248,7 @@
   async function saveReviewLater() {
     if (!reviewLaterId || reviewLaterBusy) return;
     reviewLaterBusy = true; reviewsError = '';
-    try { const transactionId = reviewLaterId; await request('/api/reviews/later', { csrf, method: 'POST', body: { transactionId, note: reviewLaterNote } }); closeReviewLater(); showNotice({ text: 'Saved for review later.', transactionId }); if (view === 'reviews') { reviewsStatus = 'open'; await loadReviews(); } }
+    try { const transactionId = reviewLaterId; const result = await request('/api/reviews/later', { csrf, method: 'POST', body: { transactionId, note: reviewLaterNote } }); closeReviewLater(); showNotice({ text: result.existing ? 'Already saved for review later.' : 'Saved for review later.', transactionId }); if (view === 'reviews') { reviewsStatus = 'open'; await loadReviews(); } }
     catch (error) { reviewsError = error.message; }
     finally { reviewLaterBusy = false; }
   }
