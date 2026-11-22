@@ -73,6 +73,7 @@ export function createWebServer({ auth, app = {}, staticDir, allowedRemote = [],
     'POST /api/reviews/reset-imported-tuition': 'resetImportedTuitionCategory',
     'POST /api/reviews/later': 'stageReviewLater',
     'POST /api/reviews/receipts': 'uploadReceipts',
+    'POST /api/reviews/categorization/resolve': 'resolveCategorization',
   };
   const server = http.createServer(async (req, res) => {
     const remote = req.socket.remoteAddress || '';
@@ -118,7 +119,7 @@ export function createWebServer({ auth, app = {}, staticDir, allowedRemote = [],
         const dynamic = url.pathname.match(/^\/api\/plaid\/connections\/([^/]+)\/(mapping|sync|reconnect-token|disconnect)$/);
         const reviewDynamic = url.pathname.match(/^\/api\/reviews\/([^/]+)\/resolve$/);
         const dynamicHandlers = { mapping: 'plaidMapping', sync: 'plaidSync', 'reconnect-token': 'plaidReconnectToken', disconnect: 'plaidDisconnect' };
-        const handler = dynamic ? dynamicHandlers[dynamic[2]] : reviewDynamic ? 'resolveReview' : dispatch[`${req.method} ${url.pathname}`];
+        const handler = dispatch[`${req.method} ${url.pathname}`] || (dynamic ? dynamicHandlers[dynamic[2]] : reviewDynamic ? 'resolveReview' : undefined);
         if (dynamic) payload.id = decodeURIComponent(dynamic[1]);
         if (reviewDynamic) payload.id = decodeURIComponent(reviewDynamic[1]);
         if (!handler || typeof app[handler] !== 'function') return json(res, 404, { error: 'Not found.' });

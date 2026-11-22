@@ -60,6 +60,10 @@ export function createReviewService({ actual, inbox, receiptQueue, categorySugge
       const result = await actual.applyReview({ ...row, resolution });
       return inbox.resolve(id, { ...resolution, ...result });
     },
+    resolveCategorization({ transactionId } = {}) {
+      if (!transactionId) throw new Error('Transaction id is required.');
+      return inbox.resolveCategorization(transactionId);
+    },
     stageReceipts(files = []) {
       if (!receiptQueue) throw new Error('Receipt uploads are unavailable.');
       return receiptQueue.enqueue(files);

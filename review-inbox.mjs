@@ -165,6 +165,15 @@ export function createReviewInbox({ filePath, receiptDir, now = Date.now } = {})
       if (row.status === 'completed') return publicRow(row);
       row.status = 'completed'; row.resolution = clone(decision || {}); row.updatedAt = now(); row.audit.push({ at: now(), decision: clone(decision || {}) }); save(); return publicRow(row);
     },
+    resolveCategorization(transactionId) {
+      let resolved = 0;
+      for (const row of state.reviews) {
+        if (row.status !== 'needs_categorization' || row.resolution?.transactionId !== transactionId) continue;
+        row.status = 'completed'; row.updatedAt = now(); row.audit.push({ at: now(), decision: { action: 'categorized', transactionId } }); resolved += 1;
+      }
+      if (resolved) save();
+      return { resolved };
+    },
     list({ status: wanted = 'open', query = '', sort = 'date', direction = 'desc' } = {}) {
       const lower = String(query).toLowerCase(); const rows = state.reviews.filter((row) => wanted === 'all' || wanted === 'completed' ? (wanted === 'all' || row.status === 'completed') : row.status !== 'completed').filter((row) => !lower || `${row.merchant || ''} ${row.account || ''} ${row.institution || ''}`.toLowerCase().includes(lower));
       return rows.sort((left, right) => String(left[sort] ?? '').localeCompare(String(right[sort] ?? '')) * (direction === 'asc' ? 1 : -1)).map(publicRow);

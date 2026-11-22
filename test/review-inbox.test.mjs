@@ -36,6 +36,18 @@ test('recovers an interrupted category suggestion as queued work', () => {
   assert.deepEqual(recovered.list()[0].suggestion, { status: 'queued', attempts: 1, nextAt: 2000, lastError: 'Processing interrupted; retrying.' });
 });
 
+test('completes only the categorization marker for the edited transaction', () => {
+  const directory = temp(); const inbox = createReviewInbox({ filePath: path.join(directory, 'reviews.json'), receiptDir: path.join(directory, 'receipts'), now: () => 1000 });
+  inbox.stagePlaid([{ importedId: 'one', accountId: 'a1', date: '2026-11-08', amountCents: -4250, merchant: 'Corner Store' }, { importedId: 'two', accountId: 'a1', date: '2026-11-09', amountCents: -975, merchant: 'Coffee' }]);
+  inbox.resolve('plaid:one', { action: 'import', transactionId: 'actual-1', status: 'complete' }, 'needs_categorization');
+  inbox.resolve('plaid:two', { action: 'import', transactionId: 'actual-2', status: 'complete' }, 'needs_categorization');
+
+  assert.deepEqual(inbox.resolveCategorization('actual-1'), { resolved: 1 });
+  assert.deepEqual(inbox.resolveCategorization('actual-1'), { resolved: 0 });
+  assert.deepEqual(inbox.list().map(({ id, status }) => ({ id, status })), [{ id: 'plaid:two', status: 'needs_categorization' }]);
+  assert.equal(inbox.list({ status: 'completed' }).find(({ id }) => id === 'plaid:one').audit.at(-1).decision.action, 'categorized');
+});
+
 test('records verified historical imports as completed without replacing an open review', () => {
   const directory = temp(); const inbox = createReviewInbox({ filePath: path.join(directory, 'reviews.json'), receiptDir: path.join(directory, 'receipts'), now: () => 1000 });
   const row = { importedId: 'plaid-1', accountId: 'a1', account: 'Visa', date: '2026-10-21', amountCents: -5628, merchant: 'Uniqlo', institution: 'Wealthsimple', transactionId: 'actual-1' };

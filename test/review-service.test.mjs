@@ -51,6 +51,14 @@ test('only counts the Tuition correction on a dry run', async () => {
   assert.deepEqual(await reviews.resetImportedTuitionCategory({ dryRun: true }), { count: 1 });
 });
 
+test('resolves categorization by its Actual transaction id', async () => {
+  const calls = [];
+  const inbox = { resolveCategorization(transactionId) { calls.push(transactionId); return { resolved: 1 }; } };
+
+  assert.deepEqual(await createReviewService({ actual: {}, inbox }).resolveCategorization({ transactionId: 'actual-1' }), { resolved: 1 });
+  assert.deepEqual(calls, ['actual-1']);
+});
+
 test('matches a receipt to the mapped account without searching unrelated accounts', async () => {
   const actual = {
     async bootstrap() { return { accounts: [{ id: 'a1', name: 'Visa' }, { id: 'a2', name: 'Other card' }] }; },
