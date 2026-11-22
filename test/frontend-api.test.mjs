@@ -54,9 +54,11 @@ test('does not claim a duplicate review-later reminder was saved again', async (
   assert.match(app, /result\.existing \? 'Already saved for review later\.' : 'Saved for review later\.'/);
 });
 
-test('lets an open review-later item be completed even when its transaction is unavailable', async () => {
+test('lets an open review-later item be completed from its expanded row', async () => {
   const app = await fs.readFile(new URL('../frontend/src/App.svelte', import.meta.url), 'utf8');
-  assert.match(app, /\{:else if row\.source === 'manual' && row\.status !== 'completed'\}<button class="secondary" on:click\|stopPropagation=\{\(\) => resolveReview\(row, 'complete'\)\}>Mark done<\/button>/);
+  assert.match(app, /row\.source === 'manual'/);
+  assert.match(app, /class:review-expandable=\{true\} class:review-selected=\{reviewDetailId === row\.id\}/);
+  assert.match(app, /resolveReview\(row, 'complete'\)/);
 });
 
 test('offers Review later from ordinary Home and Summary transaction rows', async () => {
@@ -85,11 +87,33 @@ test('lets the completed Reviews view audit and display verified historical impo
   assert.match(app, /Already imported/);
 });
 
-test('automatically shows verified historical imports when the open Reviews inbox is empty', async () => {
+test('moves open review work to Home and clears markers only after a saved edit', async () => {
   const app = await fs.readFile(new URL('../frontend/src/App.svelte', import.meta.url), 'utf8');
-  assert.match(app, /reviewsStatus === 'open' && !reviewQuery && reviewsData\.length === 0/);
-  assert.match(app, /\/api\/reviews\?status=completed/);
-  assert.match(app, /completed\.some\(\(row\) => row\.historical\)/);
+  assert.match(app, /async function loadHomeReviews\(\)/);
+  assert.match(app, /\/api\/reviews\?status=open/);
+  assert.ok(app.indexOf('Needs attention') < app.indexOf('Recent expenses'));
+  assert.match(app, /class="transaction-attention">Needs attention/);
+  assert.match(app, /await request\('\/api\/transactions\/edit'/);
+  assert.match(app, /await request\('\/api\/reviews\/categorization\/resolve'/);
+});
+test('marks the matching recent transaction when categorization is pending', async () => {
+  const app = await fs.readFile(new URL('../frontend/src/App.svelte', import.meta.url), 'utf8');
+  const tableStart = app.indexOf('<table class="transactions"><thead>');
+  const tableEnd = app.indexOf('</table>', tableStart);
+  const table = app.slice(tableStart, tableEnd);
+  assert.match(table, /needsAttention\(row\.id\)/);
+  assert.match(table, /class="transaction-attention">Needs attention/);
+});
+test('Home review and responsive attention classes are present', async () => {
+  const app = await fs.readFile(new URL('../frontend/src/App.svelte', import.meta.url), 'utf8');
+  const css = await fs.readFile(new URL('../frontend/src/app.css', import.meta.url), 'utf8');
+  assert.match(app, /class="attention-list"/);
+  assert.match(app, /class="attention-row"/);
+  assert.match(app, /class="attention-actions"/);
+  assert.match(app, /class="transaction-attention">Needs attention/);
+  assert.match(css, /\.attention-list/);
+  assert.match(css, /@media\(max-width:760px\)/);
+  assert.match(css, /\.attention-actions/);
 });
 
 test('keeps the Reviews table and empty state reactive to loaded rows', async () => {

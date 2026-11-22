@@ -160,10 +160,11 @@ export function createReviewInbox({ filePath, receiptDir, now = Date.now } = {})
       Object.assign(row, { suggestion: { ...(row.suggestion || {}), status: 'queued', attempts: row.suggestion?.attempts || 0, lastError: '', nextAt: now() }, updatedAt: now() });
       save(); return publicRow(row);
     },
-    resolve(id, decision) {
+    resolve(id, decision, nextStatus = 'completed') {
       const row = state.reviews.find((entry) => entry.id === id); if (!row) throw new Error('Review not found.');
       if (row.status === 'completed') return publicRow(row);
-      row.status = 'completed'; row.resolution = clone(decision || {}); row.updatedAt = now(); row.audit.push({ at: now(), decision: clone(decision || {}) }); save(); return publicRow(row);
+      if (!['completed', 'needs_categorization'].includes(nextStatus)) throw new Error('Invalid review status.');
+      row.status = nextStatus; row.resolution = clone(decision || {}); row.updatedAt = now(); row.audit.push({ at: now(), decision: clone(decision || {}) }); save(); return publicRow(row);
     },
     resolveCategorization(transactionId) {
       let resolved = 0;
