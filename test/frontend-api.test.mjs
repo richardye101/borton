@@ -54,6 +54,11 @@ test('does not claim a duplicate review-later reminder was saved again', async (
   assert.match(app, /result\.existing \? 'Already saved for review later\.' : 'Saved for review later\.'/);
 });
 
+test('lets an open review-later item be completed even when its transaction is unavailable', async () => {
+  const app = await fs.readFile(new URL('../frontend/src/App.svelte', import.meta.url), 'utf8');
+  assert.match(app, /\{:else if row\.source === 'manual' && row\.status !== 'completed'\}<button class="secondary" on:click\|stopPropagation=\{\(\) => resolveReview\(row, 'complete'\)\}>Mark done<\/button>/);
+});
+
 test('offers Review later from ordinary Home and Summary transaction rows', async () => {
   const app = await fs.readFile(new URL('../frontend/src/App.svelte', import.meta.url), 'utf8');
   assert.match(app, /function openReviewLater\(row\)/);
