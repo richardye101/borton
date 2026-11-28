@@ -115,9 +115,11 @@ test('Home review and responsive attention classes are present', async () => {
   assert.match(css, /@media\(max-width:760px\)/);
   assert.match(css, /\.attention-actions/);
 });
-test('gives the main shell the full desktop width when no sidebar is rendered', async () => {
-  const css = await fs.readFile(new URL('../frontend/src/app.css', import.meta.url), 'utf8');
-  assert.match(css, /\.shell\{display:block;/);
+test('renders the desktop sidebar navigation', async () => {
+  const app = await fs.readFile(new URL('../frontend/src/App.svelte', import.meta.url), 'utf8');
+  assert.match(app, /<aside><h1>Borton<\/h1>/);
+  assert.match(app, /class:active=\{view === 'reviews'\}/);
+  assert.match(app, /<span>Add expense<\/span>/);
 });
 
 test('keeps the Reviews table and empty state reactive to loaded rows', async () => {

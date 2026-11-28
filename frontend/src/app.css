@@ -134,4 +134,3 @@
 .attention-actions button{padding:.42rem .6rem;font-size:.8rem}
 .transaction-attention{display:block;width:max-content;margin:.1rem 0 0 .45rem;color:#176b4d;font-size:.7rem;font-weight:700}
 @media(max-width:760px){.attention-list{padding:.75rem}.attention-row{align-items:flex-start;gap:.65rem}.attention-actions{max-width:44%;justify-content:flex-end}.attention-actions button{min-height:2.35rem}}
-.shell{display:block;}
