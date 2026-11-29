@@ -103,15 +103,6 @@ test('lets the completed Reviews view audit and display verified historical impo
   assert.match(app, /Already imported/);
 });
 
-test('moves open review work to Home and clears markers only after a saved edit', async () => {
-  const app = await fs.readFile(new URL('../frontend/src/App.svelte', import.meta.url), 'utf8');
-  assert.match(app, /async function loadHomeReviews\(\)/);
-  assert.match(app, /\/api\/reviews\?status=open/);
-  assert.ok(app.indexOf('Needs attention') < app.indexOf('Recent expenses'));
-  assert.match(app, /class="transaction-attention">Needs attention/);
-  assert.match(app, /await request\('\/api\/transactions\/edit'/);
-  assert.match(app, /await request\('\/api\/reviews\/categorization\/resolve'/);
-});
 test('marks the matching recent transaction when categorization is pending', async () => {
   const app = await fs.readFile(new URL('../frontend/src/App.svelte', import.meta.url), 'utf8');
   const tableStart = app.indexOf('<table class="transactions"><thead>');

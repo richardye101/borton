@@ -41,6 +41,13 @@
   let plaidSyncing = new Set();
   let reviewsData = [];
   let homeReviews = [];
+  const HOME_REVIEW_PAGE_SIZE = 20;
+  let homeReviewTotal = 0;
+  let homeReviewOffset = 0;
+  let homeReviewsLoading = false;
+  let homeReviewError = '';
+  let homeAttentionTransactionIds = [];
+  let homeReviewBusyId = '';
   let displayedReviews = [];
   let reviewDetailId = '';
   let reviewDetail = null;
@@ -224,11 +231,84 @@
   }
 
   async function loadPlaid() { plaidError = ''; try { plaidData = await request('/api/plaid/connections', { csrf }); } catch (error) { plaidError = error.message; } }
-  async function loadHomeReviews() { try { homeReviews = await request('/api/reviews?status=open', { csrf }); } catch (error) { reviewsError = error.message; } }
+  async function loadHomeReviews(offset = homeReviewOffset) {
+    homeReviewsLoading = true; homeReviewError = '';
+    try {
+      offset = Math.max(Number(offset) || 0, 0);
+      const readPage = async (start) => {
+        const page = await request(`/api/reviews?status=open&offset=${start}&limit=${HOME_REVIEW_PAGE_SIZE}&paged=true`, { csrf });
+        if (!Array.isArray(page?.rows) || !Number.isSafeInteger(page.total) || page.total < 0) throw new Error('The review queue returned an invalid page.');
+        return page;
+      };
+      let page = await readPage(offset);
+      const lastOffset = Math.max(0, Math.ceil(page.total / HOME_REVIEW_PAGE_SIZE) * HOME_REVIEW_PAGE_SIZE - HOME_REVIEW_PAGE_SIZE);
+      if (offset > lastOffset) { offset = lastOffset; page = await readPage(offset); }
+      homeReviews = page.rows.map(normalizeHomeReview); homeReviewTotal = page.total; homeReviewOffset = offset;
+      homeAttentionTransactionIds = Array.isArray(page.attentionTransactionIds) ? page.attentionTransactionIds : [];
+    } catch (error) { homeReviewError = error.message; }
+    finally { homeReviewsLoading = false; }
+  }
+  function reviewActionValue(decision) { return decision?.action === 'merge' || decision?.action === 'attach' ? `${decision.action}:${decision.transactionId || ''}` : decision?.action || ''; }
+  function normalizeHomeReview(row) {
+    const decision = row.operation?.status === 'pending' ? row.operation.decision : row.proposal;
+    const split = decision?.split || { mode: 'none', shares: [] };
+    return { ...row, instructionDraft: row.proposal?.instruction || '', reviewDecision: decision ? { ...decision, note: decision.note || '', split: { ...split, shares: Array.isArray(split.shares) ? split.shares.map((share) => ({ ...share })) : [] } } : null, reviewAction: reviewActionValue(decision), reviewAccountId: decision?.accountId || row.accountId || '', reviewFormOpen: Boolean(row.proposal) };
+  }
+  function reviewPending(row) { return row.operation?.status === 'pending'; }
+  function existingTransactionReview(row) { return row.source === 'legacy_import' || (row.source === 'plaid' && row.status === 'needs_categorization'); }
+  function reviewCandidateLabel(candidate) { const details = [candidate.merchant || 'Transaction', candidate.date, candidate.amountCents != null ? money(Math.abs(candidate.amountCents)) : '']; if (candidate.id) details.push(`ID ${String(candidate.id).slice(-8)}`); return details.filter(Boolean).join(' · '); }
+  function actualReviewCandidates(row) { return (row.candidates || []).filter((candidate) => !String(candidate.id || '').startsWith('plaid:')); }
+  function addHomeReviewShare(row) {
+    const split = row.reviewDecision.split;
+    row.reviewDecision = { ...row.reviewDecision, split: { ...split, shares: [...split.shares, { person: '', value: split.mode === 'equal' ? undefined : '' }] } };
+    homeReviews = [...homeReviews];
+  }
+  function removeHomeReviewShare(row, index) {
+    const split = row.reviewDecision.split;
+    row.reviewDecision = { ...row.reviewDecision, split: { ...split, shares: split.shares.filter((_, shareIndex) => shareIndex !== index) } };
+    homeReviews = [...homeReviews];
+  }
+  async function proposeHomeReview(row) {
+    const instruction = String(row.instructionDraft || '').trim();
+    if (homeReviewBusyId) return;
+    if (!instruction) { homeReviewError = 'Describe what should change before requesting a suggestion.'; return; }
+    homeReviewBusyId = row.id; homeReviewError = '';
+    try {
+      const proposed = await request(`/api/reviews/${encodeURIComponent(row.id)}/propose`, { csrf, method: 'POST', body: { instruction } });
+      homeReviews = homeReviews.map((current) => current.id === row.id ? normalizeHomeReview(proposed) : current);
+    } catch (error) { homeReviewError = error.message; }
+    finally { homeReviewBusyId = ''; }
+  }
+  async function confirmHomeReview(row) {
+    if (!row.proposal || !row.reviewDecision || homeReviewBusyId) return;
+    let action = '', transactionId = '';
+    if (existingTransactionReview(row)) action = 'apply';
+    else if (row.source === 'plaid') {
+      if (row.reviewAction === 'import') action = 'import';
+      else if (row.reviewAction.startsWith('merge:')) { action = 'merge'; transactionId = row.reviewAction.slice(6); }
+    } else if (row.source === 'receipt') {
+      if (row.reviewAction === 'create') action = 'create';
+      else if (row.reviewAction.startsWith('attach:')) { action = 'attach'; transactionId = row.reviewAction.slice(7); }
+    }
+    if (!action) { homeReviewError = 'Choose what to do with this transaction before confirming.'; return; }
+    if (!row.reviewDecision.categoryId) { homeReviewError = 'Choose a category before confirming.'; return; }
+    const resolution = { action, categoryId: row.reviewDecision.categoryId, ...(row.reviewDecision.note ? { note: row.reviewDecision.note } : {}), ...(row.reviewDecision.split?.mode && row.reviewDecision.split.mode !== 'none' ? { split: row.reviewDecision.split } : {}), ...(transactionId ? { transactionId } : {}), ...(row.source === 'receipt' && action === 'create' ? { accountId: row.reviewAccountId } : {}) };
+    homeReviewBusyId = row.id; homeReviewError = '';
+    try {
+      await request(`/api/reviews/${encodeURIComponent(row.id)}/confirm`, { csrf, method: 'POST', body: { proposalId: row.proposal.id, resolution } });
+    } catch (error) {
+      await loadHomeReviews(homeReviewOffset);
+      homeReviewError = error.message;
+      homeReviewBusyId = '';
+      return;
+    }
+    try { await loadBoot(); } catch (error) { await loadHomeReviews(homeReviewOffset); homeReviewError = error.message; }
+    homeReviewBusyId = '';
+  }
   async function loadReviews() { reviewsError = ''; try { reviewsData = await request(`/api/reviews?status=${encodeURIComponent(reviewsStatus)}&query=${encodeURIComponent(reviewQuery)}`, { csrf }); if (reviewsStatus === 'open' && !reviewQuery && reviewsData.length === 0) { const completed = await request('/api/reviews?status=completed', { csrf }); if (completed.some((row) => row.historical)) { reviewsStatus = 'completed'; reviewsData = completed; } } } catch (error) { reviewsError = error.message; } }
   function isImportedReview(row) { return ['plaid', 'legacy_import'].includes(row?.source); }
-  function needsAttention(transactionId) { return homeReviews.some((row) => row.status === 'needs_categorization' && matchedReviewTransactionId(row) === transactionId); }
-  function matchedReviewTransactionId(row) { return isImportedReview(row) && row.status !== 'completed' ? '' : row?.transactionId || row?.resolution?.transactionId || row?.candidates?.[0]?.id || ''; }
+  function needsAttention(transactionId) { return homeAttentionTransactionIds.includes(transactionId); }
+  function matchedReviewTransactionId(row) { return isImportedReview(row) && !['completed', 'needs_categorization'].includes(row.status) ? '' : row?.transactionId || row?.resolution?.transactionId || row?.candidates?.[0]?.id || ''; }
   function handleReviewRowClick(event, row) { if (event.target instanceof Element && event.target.closest('button, input, textarea, .picker')) return; void openReviewDetail(row); }
   async function openReviewDetail(row) {
     const transactionId = matchedReviewTransactionId(row);
@@ -676,11 +756,59 @@
     <section class="main"><header><nav class="mobile-nav" aria-label="Main navigation"><a href={pathForRoute('home')} class:active={view === 'home'} aria-current={view === 'home' ? 'page' : undefined} on:click={(event) => navigate(event, 'home')}>Home</a><a href={pathForRoute('summary')} class:active={view === 'summary'} aria-current={view === 'summary' ? 'page' : undefined} on:click={(event) => navigate(event, 'summary')}>Summary</a><a href={pathForRoute('shared')} class:active={view === 'shared'} aria-current={view === 'shared' ? 'page' : undefined} on:click={(event) => navigate(event, 'shared')}>Shared</a><a href={pathForRoute('reviews')} class:active={view === 'reviews'} aria-current={view === 'reviews' ? 'page' : undefined} on:click={(event) => navigate(event, 'reviews')}>Reviews</a><a href={pathForRoute('connections')} class:active={view === 'connections'} aria-current={view === 'connections' ? 'page' : undefined} on:click={(event) => navigate(event, 'connections')}>Connections</a></nav><div class="header-actions"><button class="logout-button" on:click={logout}>Log out</button><button class="queue-trigger" on:click={() => openChat('queue')} aria-label="Open message activity" title="Message activity"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6h14M5 12h14M5 18h9"/></svg></button><button class="chat-trigger" on:click={() => openChat('chat')} aria-label="Open chat" title="Chat"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11.5a7.5 7.5 0 0 1-8 7.5 8.6 8.6 0 0 1-3.2-.6L4 20l1.5-4.1A7.2 7.2 0 0 1 4 11.5 7.5 7.5 0 0 1 12 4a7.5 7.5 0 0 1 8 7.5Z"/><path d="M8 12h.01M12 12h.01M16 12h.01"/></svg></button></div></header>
 
       {#if view === 'home'}
-        {#if homeReviews.length}
+        {#if homeReviewError}<output class="error">{homeReviewError}</output>{/if}
+        {#if homeReviewTotal}
           <section class="attention-list" aria-labelledby="needs-attention-title">
-            <header><div><span class="eyebrow">Review queue</span><h2 id="needs-attention-title">Needs attention</h2></div><small>{homeReviews.length} open</small></header>
+            <header><div><h2 id="needs-attention-title">Needs attention</h2></div><nav class="attention-pagination" aria-label="Review queue pages"><span aria-live="polite">{#if homeReviewsLoading}Loading…{:else}Showing {homeReviewOffset + 1}–{Math.min(homeReviewOffset + homeReviews.length, homeReviewTotal)} of {homeReviewTotal}{/if}</span><button class="secondary" disabled={homeReviewsLoading || homeReviewOffset === 0} on:click={() => loadHomeReviews(Math.max(0, homeReviewOffset - HOME_REVIEW_PAGE_SIZE))}>Previous</button><button class="secondary" disabled={homeReviewsLoading || homeReviewOffset + homeReviews.length >= homeReviewTotal} on:click={() => loadHomeReviews(homeReviewOffset + HOME_REVIEW_PAGE_SIZE)}>Next</button></nav></header>
             {#each homeReviews as row (row.id)}
-              <article class="attention-row"><div><strong>{row.merchant || (row.source === 'receipt' ? 'Receipt uploaded' : 'Transaction')}</strong><p>{row.account || 'Account pending'}{#if row.amountCents != null} · {money(Math.abs(row.amountCents))}{/if}{#if row.status === 'needs_categorization'} · Categorize this imported transaction{/if}</p></div><div class="attention-actions">{#if row.status === 'needs_categorization'}<button class="secondary" on:click={() => show('home', { transactionId: matchedReviewTransactionId(row) })}>Edit</button>{:else if row.source === 'plaid'}{#if row.candidates?.[0]}<button class="secondary" on:click={() => resolveReview(row, 'merge', row.candidates[0].id)}>Merge</button>{/if}<button class="secondary" on:click={() => resolveReview(row, 'import')}>Import</button><button class="secondary" on:click={() => resolveReview(row, 'ignore')}>Ignore</button>{:else if row.source === 'manual'}<button class="secondary" on:click={() => resolveReview(row, 'complete')}>Mark done</button>{/if}</div></article>
+              <article class="attention-row">
+                <div class="attention-review-summary"><strong>{row.merchant || (row.source === 'receipt' ? 'Receipt uploaded' : 'Transaction')}</strong><p>{row.account || 'Account pending'}{#if row.amountCents != null} · {money(Math.abs(row.amountCents))}{/if}{#if existingTransactionReview(row)} · Categorize this imported transaction{/if}</p></div>
+                {#if row.source === 'manual'}
+                  <div class="attention-actions"><button class="secondary" on:click={() => resolveReview(row, 'complete')}>Mark Done</button></div>
+                {:else}
+                  <details class="attention-review" bind:open={row.reviewFormOpen}>
+                    <summary>{row.proposal ? 'Review Suggestion' : 'Give Instructions'}</summary>
+                    {#if row.proposal}
+                      <form class="attention-review-form" on:submit|preventDefault={() => confirmHomeReview(row)}>
+                        <label>Instruction<textarea bind:value={row.instructionDraft} rows="2" maxlength="1000" placeholder="Classify this as groceries and leave a note for the receipt." required disabled={reviewPending(row) || homeReviewBusyId === row.id}></textarea></label>
+                        <div class="attention-review-fields">
+                          <label>Category<select bind:value={row.reviewDecision.categoryId} required disabled={reviewPending(row) || homeReviewBusyId === row.id}><option value="">Choose a category</option>{#each categories as category (category.id)}<option value={category.id}>{category.name}</option>{/each}</select></label>
+                          <label>Note<textarea bind:value={row.reviewDecision.note} rows="2" maxlength="1000" placeholder="Optional note" disabled={reviewPending(row) || homeReviewBusyId === row.id}></textarea></label>
+                        </div>
+                        {#if row.source === 'plaid' || row.source === 'receipt'}
+                          <label>Transaction<select bind:value={row.reviewAction} required disabled={reviewPending(row) || homeReviewBusyId === row.id}><option value="">Choose an action</option>{#if row.source === 'plaid'}<option value="import">Import Separately</option>{#each actualReviewCandidates(row) as candidate (candidate.id)}<option value={`merge:${candidate.id}`}>Use Existing: {reviewCandidateLabel(candidate)}</option>{/each}{:else}<option value="create">Create a New Expense</option>{#each actualReviewCandidates(row) as candidate (candidate.id)}<option value={`attach:${candidate.id}`}>Attach Receipt: {reviewCandidateLabel(candidate)}</option>{/each}{/if}</select></label>
+                        {/if}
+                        {#if row.source === 'receipt'}
+                          <label>Paid From<select bind:value={row.reviewAccountId} required={row.reviewAction === 'create'} disabled={reviewPending(row) || homeReviewBusyId === row.id}><option value="">Choose an account</option>{#each accounts as account (account.id)}<option value={account.id}>{account.name}</option>{/each}</select></label>
+                        {/if}
+                        <label>Split<select bind:value={row.reviewDecision.split.mode} disabled={reviewPending(row) || homeReviewBusyId === row.id}><option value="none">No Split</option><option value="equal">Equal</option><option value="amount">By Amount</option><option value="percent">By Percent</option></select></label>
+                        {#if row.reviewDecision.split.mode !== 'none'}
+                          <div class="attention-review-shares">
+                            {#each row.reviewDecision.split.shares as share, index (index)}
+                              <div class="attention-review-share">
+                                <label>Person {index + 1}<input bind:value={share.person} required maxlength="80" disabled={reviewPending(row) || homeReviewBusyId === row.id}></label>
+                                {#if row.reviewDecision.split.mode !== 'equal'}<label>{row.reviewDecision.split.mode === 'percent' ? 'Share Percent' : 'Share Amount'}<input type="number" bind:value={share.value} min="0.01" step="0.01" required disabled={reviewPending(row) || homeReviewBusyId === row.id}></label>{/if}
+                                <button class="secondary" type="button" on:click={() => removeHomeReviewShare(row, index)} aria-label={`Remove ${share.person || 'person'} split`} disabled={row.reviewDecision.split.shares.length <= 1 || reviewPending(row) || homeReviewBusyId === row.id}>Remove</button>
+                              </div>
+                            {/each}
+                            <button class="secondary" type="button" on:click={() => addHomeReviewShare(row)} disabled={reviewPending(row) || homeReviewBusyId === row.id}>Add Person</button>
+                          </div>
+                        {/if}
+                        {#if row.operation?.lastError}<output class="error">Retry will use the saved decision. Last error: {row.operation.lastError}</output>{/if}
+                        <div class="attention-review-actions">
+                          <button type="submit" disabled={homeReviewBusyId === row.id}>{homeReviewBusyId === row.id ? 'Saving…' : reviewPending(row) ? 'Retry Confirmation' : 'Confirm'}</button>
+                          {#if !reviewPending(row)}<button type="button" class="secondary" on:click={() => proposeHomeReview(row)} disabled={homeReviewBusyId === row.id}>Update Suggestion</button>{/if}
+                        </div>
+                      </form>
+                    {:else}
+                      <form class="attention-review-form" on:submit|preventDefault={() => proposeHomeReview(row)}>
+                        <label>Instruction<textarea bind:value={row.instructionDraft} rows="2" maxlength="1000" placeholder="Classify this as groceries and leave a note for the receipt." required></textarea></label>
+                        <button type="submit" disabled={homeReviewBusyId === row.id}>{homeReviewBusyId === row.id ? 'Suggesting…' : 'Suggest Changes'}</button>
+                      </form>
+                    {/if}
+                  </details>
+                {/if}
+              </article>
             {/each}
           </section>
         {/if}

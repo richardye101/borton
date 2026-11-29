@@ -100,3 +100,56 @@ test('removes receipt image bytes after thirty days without losing review metada
   assert.equal(retained.imageExpiredAt, time);
   assert.equal(retained.hash, staged.hash);
 });
+
+test('returns a bounded open-review page with stable order, total, and attention markers', () => {
+  const directory = temp(); const inbox = createReviewInbox({ filePath: path.join(directory, 'reviews.json'), receiptDir: path.join(directory, 'receipts'), now: () => 1000 });
+  inbox.stagePlaid([
+    { importedId: 'newest', accountId: 'a1', date: '2026-11-26', amountCents: -100, merchant: 'Newest' },
+    { importedId: 'b', accountId: 'a1', date: '2026-11-25', amountCents: -200, merchant: 'B' },
+    { importedId: 'a', accountId: 'a1', date: '2026-11-25', amountCents: -300, merchant: 'A' },
+    { importedId: 'oldest', accountId: 'a1', date: '2026-11-24', amountCents: -400, merchant: 'Oldest' },
+    { importedId: 'attention', accountId: 'a1', date: '2026-11-20', amountCents: -500, merchant: 'Attention' },
+    { importedId: 'completed', accountId: 'a1', date: '2026-11-19', amountCents: -600, merchant: 'Completed' },
+  ]);
+  inbox.resolve('plaid:completed', { action: 'ignore' });
+  inbox.resolve('plaid:attention', { action: 'import', transactionId: 'actual-attention' }, 'needs_categorization');
+
+  const page = inbox.list({ status: 'open', offset: 1, limit: 2, paged: true });
+
+  assert.equal(page.total, 5);
+  assert.deepEqual(page.rows.map(({ id }) => id), ['plaid:a', 'plaid:b']);
+  assert.deepEqual(page.attentionTransactionIds, ['actual-attention']);
+});
+
+test('persists a review proposal across inbox reloads', () => {
+  const directory = temp(); const filePath = path.join(directory, 'reviews.json'); const receiptDir = path.join(directory, 'receipts');
+  const inbox = createReviewInbox({ filePath, receiptDir, now: () => 1000 });
+  inbox.stagePlaid([{ importedId: 'plaid-1', accountId: 'a1', date: '2026-11-20', amountCents: -5000, merchant: 'Corner Store' }]);
+  const proposal = { id: 'proposal-1', instruction: 'Split with Alex.', categoryId: 'food', category: 'Food', note: 'Dinner.', split: { mode: 'equal', shares: [{ person: 'Alex' }] } };
+
+  inbox.saveProposal('plaid:plaid-1', proposal);
+
+  const reloaded = createReviewInbox({ filePath, receiptDir, now: () => 2000 });
+  assert.deepEqual(reloaded.list()[0].proposal, proposal);
+});
+
+test('persists a confirmed decision before Actual and resumes it without changing fields', () => {
+  const directory = temp(); const filePath = path.join(directory, 'reviews.json'); const receiptDir = path.join(directory, 'receipts');
+  const inbox = createReviewInbox({ filePath, receiptDir, now: () => 1000 });
+  inbox.stagePlaid([{ importedId: 'plaid-1', accountId: 'a1', date: '2026-11-20', amountCents: -5000, merchant: 'Corner Store' }]);
+  inbox.saveProposal('plaid:plaid-1', { id: 'proposal-1', instruction: 'Dinner.', categoryId: 'food', category: 'Food' });
+  const decision = { action: 'import', categoryId: 'food', note: 'Dinner.' };
+
+  const started = inbox.beginConfirmation('plaid:plaid-1', 'proposal-1', decision);
+  const reloaded = createReviewInbox({ filePath, receiptDir, now: () => 2000 });
+  const resumed = reloaded.beginConfirmation('plaid:plaid-1', 'proposal-1', { action: 'ignore' });
+  reloaded.failConfirmation('plaid:plaid-1', started.operation.id, 'Actual is busy.');
+  const afterFailure = createReviewInbox({ filePath, receiptDir, now: () => 3000 }).list()[0];
+  const completed = createReviewInbox({ filePath, receiptDir, now: () => 4000 }).completeConfirmation('plaid:plaid-1', started.operation.id, { status: 'complete', transactionId: 'actual-1' });
+
+  assert.equal(resumed.operation.id, started.operation.id);
+  assert.deepEqual(resumed.operation.decision, decision);
+  assert.equal(afterFailure.operation.lastError, 'Actual is busy.');
+  assert.equal(completed.status, 'completed');
+  assert.equal(completed.resolution.transactionId, 'actual-1');
+});

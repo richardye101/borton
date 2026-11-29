@@ -60,6 +60,8 @@ test('exposes staged reviews and receipt uploads without bypassing the review qu
     stageReceipts: (files) => { calls.push(['receipts', files]); return [{ id: 'receipt:one' }]; },
     auditHistoricalImports: async (rows) => { calls.push(['audit', rows]); return { matched: 1, staged: 1, existing: 0 }; },
     resolveCategorization: async (payload) => { calls.push(['categorization', payload]); return { resolved: 1 }; },
+    propose: async (payload) => { calls.push(['propose', payload]); return { id: payload.id, proposal: { instruction: payload.instruction } }; },
+    confirm: async (payload) => { calls.push(['confirm', payload]); return { id: payload.id, status: 'completed' }; },
     stageManual: async (payload) => { calls.push(['later', payload]); return { staged: 1, existing: 0 }; },
   };
   const app = createWebApplication({ actual: {}, extractor: {}, reviews, plaid });
@@ -70,4 +72,7 @@ test('exposes staged reviews and receipt uploads without bypassing the review qu
   assert.deepEqual(await app.stageReviewLater({ transactionId: 'actual-1', note: 'Waiting for a repayment.' }), { staged: 1, existing: 0 });
   assert.deepEqual(await app.resolveCategorization({ transactionId: 'actual-1' }), { resolved: 1 });
   assert.deepEqual(calls, [['resolve', { id: 'plaid:one', resolution: { action: 'ignore' } }], ['receipts', [{ buffer: Buffer.from('image'), mime: 'image/png' }]], ['audit', [{ importedId: 'one' }, { importedId: 'two' }]], ['later', { transactionId: 'actual-1', note: 'Waiting for a repayment.' }], ['categorization', { transactionId: 'actual-1' }]]);
+  assert.deepEqual(await app.proposeReview({ id: 'plaid:one', instruction: 'Split with Alex.' }), { id: 'plaid:one', proposal: { instruction: 'Split with Alex.' } });
+  assert.deepEqual(await app.confirmReview({ id: 'plaid:one', proposalId: 'proposal-1', resolution: { action: 'import' } }), { id: 'plaid:one', status: 'completed' });
+  assert.deepEqual(calls.slice(-2), [['propose', { id: 'plaid:one', instruction: 'Split with Alex.' }], ['confirm', { id: 'plaid:one', proposalId: 'proposal-1', resolution: { action: 'import' } }]]);
 });

@@ -117,9 +117,11 @@ export function createWebServer({ auth, app = {}, staticDir, allowedRemote = [],
         if (req.method === 'POST' && req.headers.origin && new URL(req.headers.origin).host !== req.headers.host) return json(res, 403, { error: 'Cross-origin request rejected.' });
         if (req.method === 'POST' && !auth.verifyCsrf(auth.issueCsrf(session), req.headers['x-csrf-token'])) return json(res, 403, { error: 'Invalid CSRF token.' });
         const dynamic = url.pathname.match(/^\/api\/plaid\/connections\/([^/]+)\/(mapping|sync|reconnect-token|disconnect)$/);
-        const reviewDynamic = url.pathname.match(/^\/api\/reviews\/([^/]+)\/resolve$/);
+        const reviewDynamic = url.pathname.match(/^\/api\/reviews\/([^/]+)\/(resolve|propose|confirm)$/);
         const dynamicHandlers = { mapping: 'plaidMapping', sync: 'plaidSync', 'reconnect-token': 'plaidReconnectToken', disconnect: 'plaidDisconnect' };
-        const handler = dispatch[`${req.method} ${url.pathname}`] || (dynamic ? dynamicHandlers[dynamic[2]] : reviewDynamic ? 'resolveReview' : undefined);
+        const reviewHandlers = { resolve: 'resolveReview', propose: 'proposeReview', confirm: 'confirmReview' };
+        if ((dynamic || reviewDynamic) && req.method !== 'POST') return json(res, 405, { error: 'Method not allowed.' });
+        const handler = dispatch[`${req.method} ${url.pathname}`] || (dynamic ? dynamicHandlers[dynamic[2]] : reviewDynamic ? reviewHandlers[reviewDynamic[2]] : undefined);
         if (dynamic) payload.id = decodeURIComponent(dynamic[1]);
         if (reviewDynamic) payload.id = decodeURIComponent(reviewDynamic[1]);
         if (!handler || typeof app[handler] !== 'function') return json(res, 404, { error: 'Not found.' });

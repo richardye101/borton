@@ -17,7 +17,7 @@ export function rankReviewCandidates(row, existing = []) {
       const merchant = cleanMerchant(row.merchant), current = cleanMerchant(candidate.merchant);
       const merchantScore = merchant === current ? 7 : merchant && current && (merchant.includes(current) || current.includes(merchant)) ? 5 : 0;
       const score = merchantScore + (daysApart <= 1 ? 5 : daysApart <= 3 ? 3 : daysApart <= 7 ? 2 : daysApart <= 14 ? 1 : 0);
-      return { id: candidate.id, confidence: confidence(score), daysApart, evidence: { sameAmount: true, merchant: merchantScore === 7 ? 'exact' : merchantScore ? 'contains' : 'none' }, score };
+      return { id: candidate.id, merchant: candidate.merchant, date: candidate.date, amountCents: candidate.amountCents, confidence: confidence(score), daysApart, evidence: { sameAmount: true, merchant: merchantScore === 7 ? 'exact' : merchantScore ? 'contains' : 'none' }, score };
     })
     .filter(Boolean)
     .sort((left, right) => right.score - left.score || left.daysApart - right.daysApart)
@@ -160,6 +160,35 @@ export function createReviewInbox({ filePath, receiptDir, now = Date.now } = {})
       Object.assign(row, { suggestion: { ...(row.suggestion || {}), status: 'queued', attempts: row.suggestion?.attempts || 0, lastError: '', nextAt: now() }, updatedAt: now() });
       save(); return publicRow(row);
     },
+    saveProposal(id, proposal) {
+      const row = state.reviews.find((entry) => entry.id === id);
+      if (!row || row.status === 'completed' || row.operation?.status === 'pending' || !['plaid', 'legacy_import', 'receipt'].includes(row.source)) throw new Error('This review cannot receive an instruction proposal.');
+      if (!proposal?.id || !proposal.instruction || !proposal.categoryId) throw new Error('Invalid review proposal.');
+      row.proposal = clone(proposal); row.updatedAt = now(); save(); return publicRow(row);
+    },
+    beginConfirmation(id, proposalId, decision) {
+      const row = state.reviews.find((entry) => entry.id === id);
+      if (!row || row.status === 'completed' || !row.proposal || row.proposal.id !== proposalId || !['plaid', 'legacy_import', 'receipt'].includes(row.source)) throw new Error('The review proposal is no longer available.');
+      if (row.operation?.status === 'pending') {
+        if (row.operation.proposalId !== proposalId) throw new Error('A different review operation is already in progress.');
+        row.operation.attempts += 1; row.operation.lastError = '';
+      } else {
+        row.operation = { id: crypto.randomUUID(), proposalId, decision: clone(decision), status: 'pending', attempts: 1, lastError: '', createdAt: now() };
+      }
+      row.updatedAt = now(); save(); return publicRow(row);
+    },
+    failConfirmation(id, operationId, message) {
+      const row = state.reviews.find((entry) => entry.id === id);
+      if (!row || row.operation?.id !== operationId || row.operation.status !== 'pending') throw new Error('Review operation not found.');
+      row.operation.lastError = String(message || 'Review operation failed.'); row.updatedAt = now(); save(); return publicRow(row);
+    },
+    completeConfirmation(id, operationId, result) {
+      const row = state.reviews.find((entry) => entry.id === id);
+      if (!row || row.operation?.id !== operationId || row.operation.status !== 'pending') throw new Error('Review operation not found.');
+      row.status = 'completed'; row.operation.status = 'complete'; row.operation.lastError = ''; row.operation.result = clone(result || {});
+      row.resolution = { ...clone(row.operation.decision), ...clone(result || {}) }; row.updatedAt = now();
+      row.audit.push({ at: now(), decision: clone(row.resolution) }); save(); return publicRow(row);
+    },
     resolve(id, decision, nextStatus = 'completed') {
       const row = state.reviews.find((entry) => entry.id === id); if (!row) throw new Error('Review not found.');
       if (row.status === 'completed') return publicRow(row);
@@ -175,9 +204,19 @@ export function createReviewInbox({ filePath, receiptDir, now = Date.now } = {})
       if (resolved) save();
       return { resolved };
     },
-    list({ status: wanted = 'open', query = '', sort = 'date', direction = 'desc' } = {}) {
-      const lower = String(query).toLowerCase(); const rows = state.reviews.filter((row) => wanted === 'all' || wanted === 'completed' ? (wanted === 'all' || row.status === 'completed') : row.status !== 'completed').filter((row) => !lower || `${row.merchant || ''} ${row.account || ''} ${row.institution || ''}`.toLowerCase().includes(lower));
-      return rows.sort((left, right) => String(left[sort] ?? '').localeCompare(String(right[sort] ?? '')) * (direction === 'asc' ? 1 : -1)).map(publicRow);
+    list({ status: wanted = 'open', query = '', sort = 'date', direction = 'desc', offset = 0, limit = 20, paged = false } = {}) {
+      const lower = String(query).toLowerCase();
+      const rows = state.reviews.filter((row) => wanted === 'all' || wanted === 'completed' ? (wanted === 'all' || row.status === 'completed') : row.status !== 'completed').filter((row) => !lower || `${row.merchant || ''} ${row.account || ''} ${row.institution || ''}`.toLowerCase().includes(lower));
+      const sorted = rows.sort((left, right) => {
+        const order = String(left[sort] ?? '').localeCompare(String(right[sort] ?? ''));
+        return (direction === 'asc' ? order : -order) || String(left.id).localeCompare(String(right.id));
+      });
+      const result = sorted.map(publicRow);
+      if (paged !== true && paged !== 'true') return result;
+      const start = Math.max(Number(offset) || 0, 0);
+      const size = Math.min(Math.max(Number(limit) || 20, 1), 100);
+      const attentionTransactionIds = state.reviews.filter((row) => row.status === 'needs_categorization').map((row) => row.resolution?.transactionId || row.transactionId).filter(Boolean);
+      return { rows: result.slice(start, start + size), total: result.length, attentionTransactionIds };
     },
     cleanup() {
       let removed = 0;

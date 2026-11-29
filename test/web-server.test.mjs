@@ -37,7 +37,9 @@ test('serves static assets and guards API routes with login, session and CSRF', 
   fs.writeFileSync(path.join(staticDir, 'index.html'), '<main>Borton</main>');
   fs.writeFileSync(path.join(staticDir, 'client-state.mjs'), 'export const Borton = true;');
   const auth = createWebAuth({ password: 'password', sessionSecret: 'secret secret secret secret' });
-  const app = { bootstrap: async () => ({ transactions: [] }), summary: async (query) => ({ days: Number(query.days), totalCents: 1234 }), transcribe: async ({ buffer, mime }) => ({ text: `${mime}:${buffer.toString()}` }), editTransaction: async (payload) => ({ status: 'complete', id: payload.id }), assistantMessages: async () => [{ id: 'job-1', text: 'Classify these', status: 'complete', response: 'Plan ready' }], plaidConnections: async () => ({ configured: true, connections: [] }), plaidSync: async ({ id }) => ({ id, added: 1 }), reviews: async (query) => [{ id: 'plaid:one', status: query.status }], resolveReview: async ({ id, resolution }) => ({ id, status: 'completed', resolution }), resolveCategorization: async ({ transactionId }) => ({ resolved: transactionId === 'actual-1' ? 1 : 0 }), stageReviewLater: async (payload) => ({ id: payload.transactionId, status: 'later' }), uploadReceipts: async ({ files }) => ({ rows: files.map((file) => ({ mime: file.mime, bytes: file.buffer.length })) }), auditReviewHistory: async () => ({ scanned: 2, matched: 1, staged: 1, existing: 0 }), resetImportedTuitionCategory: async () => ({ staged: 1, existing: 0 }) };
+  const app = { bootstrap: async () => ({ transactions: [] }), summary: async (query) => ({ days: Number(query.days), totalCents: 1234 }), transcribe: async ({ buffer, mime }) => ({ text: `${mime}:${buffer.toString()}` }), editTransaction: async (payload) => ({ status: 'complete', id: payload.id }), assistantMessages: async () => [{ id: 'job-1', text: 'Classify these', status: 'complete', response: 'Plan ready' }], plaidConnections: async () => ({ configured: true, connections: [] }), plaidSync: async ({ id }) => ({ id, added: 1 }), reviews: async (query) => query.paged === 'true' ? { rows: [{ id: 'plaid:one', status: query.status }], total: 41, attentionTransactionIds: ['actual-1'] } : [{ id: 'plaid:one', status: query.status }], resolveReview: async ({ id, resolution }) => ({ id, status: 'completed', resolution }), resolveCategorization: async ({ transactionId }) => ({ resolved: transactionId === 'actual-1' ? 1 : 0 }), stageReviewLater: async (payload) => ({ id: payload.transactionId, status: 'later' }), uploadReceipts: async ({ files }) => ({ rows: files.map((file) => ({ mime: file.mime, bytes: file.buffer.length })) }), auditReviewHistory: async () => ({ scanned: 2, matched: 1, staged: 1, existing: 0 }), resetImportedTuitionCategory: async () => ({ staged: 1, existing: 0 }) };
+  app.proposeReview = async ({ id, instruction }) => ({ id, instruction });
+  app.confirmReview = async ({ id, proposalId, resolution }) => ({ id, proposalId, resolution });
   await withServer({ auth, app, staticDir, allowedRemote: ['127.0.0.1'] }, async (port) => {
     const page = await request(port);
     assert.equal(page.status, 200);
@@ -71,11 +73,23 @@ test('serves static assets and guards API routes with login, session and CSRF', 
     assert.deepEqual(JSON.parse(assistantMessages.body), [{ id: 'job-1', text: 'Classify these', status: 'complete', response: 'Plan ready' }]);
     assert.deepEqual(JSON.parse((await request(port, { path: '/api/plaid/connections', headers: { cookie } })).body), { configured: true, connections: [] });
     assert.deepEqual(JSON.parse((await request(port, { path: '/api/reviews?status=open', headers: { cookie } })).body), [{ id: 'plaid:one', status: 'open' }]);
+    const reviewPage = await request(port, { path: '/api/reviews?status=open&offset=20&limit=20&paged=true', headers: { cookie } });
+    assert.deepEqual(JSON.parse(reviewPage.body), { rows: [{ id: 'plaid:one', status: 'open' }], total: 41, attentionTransactionIds: ['actual-1'] });
+    const proposed = await request(port, { method: 'POST', path: '/api/reviews/plaid%3Aone/propose', headers: { cookie, 'x-csrf-token': csrf, 'content-type': 'application/json' }, body: JSON.stringify({ instruction: 'Split with Alex.' }) });
+    assert.deepEqual(JSON.parse(proposed.body), { id: 'plaid:one', instruction: 'Split with Alex.' });
+    const confirmed = await request(port, { method: 'POST', path: '/api/reviews/plaid%3Aone/confirm', headers: { cookie, 'x-csrf-token': csrf, 'content-type': 'application/json' }, body: JSON.stringify({ proposalId: 'proposal-1', resolution: { action: 'import' } }) });
+    assert.deepEqual(JSON.parse(confirmed.body), { id: 'plaid:one', proposalId: 'proposal-1', resolution: { action: 'import' } });
     assert.deepEqual(JSON.parse((await request(port, { method: 'POST', path: '/api/reviews/audit-history', headers: { cookie, 'x-csrf-token': csrf, 'content-type': 'application/json' }, body: '{}' })).body), { scanned: 2, matched: 1, staged: 1, existing: 0 });
     assert.deepEqual(JSON.parse((await request(port, { method: 'POST', path: '/api/reviews/plaid%3Aone/resolve', headers: { cookie, 'x-csrf-token': csrf, 'content-type': 'application/json' }, body: JSON.stringify({ resolution: { action: 'ignore' } }) })).body), { id: 'plaid:one', status: 'completed', resolution: { action: 'ignore' } });
     assert.deepEqual(JSON.parse((await request(port, { method: 'POST', path: '/api/reviews/categorization/resolve', headers: { cookie, 'x-csrf-token': csrf, 'content-type': 'application/json' }, body: JSON.stringify({ transactionId: 'actual-1' }) })).body), { resolved: 1 });
     assert.deepEqual(JSON.parse((await request(port, { method: 'POST', path: '/api/reviews/later', headers: { cookie, 'x-csrf-token': csrf, 'content-type': 'application/json' }, body: JSON.stringify({ transactionId: 'actual-1', note: 'Waiting for repayment' }) })).body), { id: 'actual-1', status: 'later' });
     assert.deepEqual(JSON.parse((await request(port, { method: 'POST', path: '/api/plaid/connections/item-1/sync', headers: { cookie, 'x-csrf-token': csrf, 'content-type': 'application/json' }, body: '{}' })).body), { id: 'item-1', added: 1 });
+    const getActionStatuses = await Promise.all([
+      '/api/reviews/plaid%3Aone/propose?instruction=Split%20with%20Alex',
+      '/api/reviews/plaid%3Aone/confirm?proposalId=proposal-1',
+      '/api/plaid/connections/item-1/sync',
+    ].map(async (path) => (await request(port, { path, headers: { cookie, origin: 'http://evil.example' } })).status));
+    assert.deepEqual(getActionStatuses, [405, 405, 405]);
     const summary = await request(port, { path: '/api/summary?days=30', headers: { cookie } });
     assert.equal(summary.status, 200);
     assert.deepEqual(JSON.parse(summary.body), { days: 30, totalCents: 1234 });

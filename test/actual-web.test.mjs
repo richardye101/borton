@@ -11,6 +11,7 @@ function fakeActual(extraTransactions = []) {
   const writes = [];
   return {
     writes,
+    transactions,
     async sync() {},
     async getAccounts() { return [{ id: 'a1', name: 'Visa', closed: false }, { id: 'a2', name: 'Closed', closed: true }, { id: 'a3', name: 'Tias Mastercard', closed: false, offbudget: true }]; },
     async getCategories() { return [{ id: 'c1', name: 'Groceries', hidden: false }, { id: 'income', name: 'Salary', hidden: false, is_income: true }]; },
@@ -22,8 +23,18 @@ function fakeActual(extraTransactions = []) {
       writes.push({ account, rows });
       rows.forEach((row, index) => transactions.push({ ...row, id: `created-${writes.length}-${index}`, account }));
     },
-    async updateTransaction(id, fields) { writes.push({ id, fields }); return [{ id, ...fields }]; },
-    async deleteTransaction(id) { writes.push({ delete: id }); },
+    async updateTransaction(id, fields) {
+      writes.push({ id, fields });
+      const row = transactions.find((transaction) => transaction.id === id) || transactions.flatMap((transaction) => transaction.subtransactions || []).find((line) => line.id === id);
+      if (!row) return [];
+      Object.assign(row, fields);
+      return [{ id, ...fields }];
+    },
+    async deleteTransaction(id) {
+      writes.push({ delete: id });
+      const index = transactions.findIndex((row) => row.id === id);
+      if (index >= 0) transactions.splice(index, 1);
+    },
   };
 }
 
@@ -42,7 +53,9 @@ test('returns newest non-transfer transactions and finds likely duplicates', asy
 
 test('imports Plaid rows idempotently and only changes unreconciled amount details', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'borton-actual-web-'));
-  const api = fakeActual([{ id: 'plaid-old', account: 'a1', date: '2026-11-06', amount: -100, payee: 'p1', category: 'c1', notes: 'kept', imported_id: 'plaid-1', reconciled: false }]);
+  const api = fakeActual([{ id: 'plaid-old', account: 'a1', date: '2026-11-05', amount: -100, payee: 'p1', category: 'c1', notes: 'kept', imported_id: 'plaid-1', reconciled: false }]);
+  const getTransactions = api.getTransactions.bind(api);
+  api.getTransactions = async (account, start, end) => (await getTransactions(account)).filter((row) => (!start || row.date >= start) && (!end || row.date <= end));
   const web = createActualWeb({ api, dataDir: dir, now: () => Date.parse('2026-11-07T12:00:00Z') });
   const result = await web.importTransactions([
     { importedId: 'plaid-1', accountId: 'a1', date: '2026-11-06', amountCents: -1234, merchant: 'New shop', modified: true, cleared: true },
@@ -53,19 +66,152 @@ test('imports Plaid rows idempotently and only changes unreconciled amount detai
     { id: 'plaid-old', fields: { date: '2026-11-06', amount: -1234, payee: 'p3', cleared: true } },
     { account: 'a1', rows: [{ account: 'a1', date: '2026-11-07', amount: 456, payee: 'p4', cleared: true, imported_id: 'plaid-2' }] },
   ]);
+  assert.equal(api.transactions.filter((row) => row.imported_id === 'plaid-1').length, 1);
+  assert.deepEqual(await web.importTransactions([{ importedId: 'plaid-1', accountId: 'a1', date: '2026-11-06', amountCents: -1234, merchant: 'New shop', modified: true, cleared: true }]), { added: 0, modified: 1 });
+  assert.equal(api.transactions.filter((row) => row.imported_id === 'plaid-1').length, 1);
 });
 
 test('applies reviewed merges, imports, and ignores explicitly', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'borton-actual-web-'));
-  const api = fakeActual([{ id: 'existing', account: 'a1', date: '2026-10-21', amount: -5628, payee: 'p1', category: 'c1', notes: 'keep me', imported_id: 'old-source' }]);
+  const api = fakeActual([{ id: 'existing', account: 'a1', date: '2026-10-21', amount: -5628, payee: 'p1', category: 'c1', notes: 'keep me', imported_id: 'old-source', cleared: false, reconciled: true }]);
+  api.getCategories = async () => [{ id: 'c1', name: 'Groceries', hidden: false }, { id: 'c2', name: 'Travel', hidden: false }, { id: 'income', name: 'Salary', hidden: false, is_income: true }];
   const web = createActualWeb({ api, dataDir: dir, now: () => Date.parse('2026-11-07T12:00:00Z') });
-  assert.deepEqual(await web.applyReview({ importedId: 'plaid-match', accountId: 'a1', date: '2026-10-21', amountCents: -5628, merchant: 'Uniqlo', resolution: { action: 'merge', transactionId: 'existing', categoryId: 'c1', note: 'Do not overwrite.' } }), { status: 'complete', transactionId: 'existing' });
-  assert.deepEqual(api.writes.at(-1), { id: 'existing', fields: { imported_id: 'plaid-match', cleared: true } });
+  assert.deepEqual(await web.applyReview({ importedId: 'plaid-match', accountId: 'a1', date: '2026-10-21', amountCents: -5628, merchant: 'Uniqlo', resolution: { action: 'merge', transactionId: 'existing', categoryId: 'c2', note: 'Do not overwrite.' } }), { status: 'complete', transactionId: 'existing' });
+  assert.deepEqual(api.writes.at(-1), { id: 'existing', fields: { imported_id: 'plaid-match', cleared: true, category: 'c2', notes: 'Do not overwrite.' } });
+  assert.deepEqual(api.transactions.find((row) => row.id === 'existing'), { id: 'existing', account: 'a1', date: '2026-10-21', amount: -5628, payee: 'p1', category: 'c2', notes: 'Do not overwrite.', imported_id: 'plaid-match', cleared: true, reconciled: true });
   assert.deepEqual(await web.applyReview({ importedId: 'plaid-new', accountId: 'a1', date: '2026-10-22', amountCents: -200, merchant: 'New shop', resolution: { action: 'import', categoryId: 'c1', note: 'Dinner with Tia' } }), { status: 'complete', transactionId: 'created-2-0' });
   assert.deepEqual(api.writes.at(-1), { account: 'a1', rows: [{ account: 'a1', date: '2026-10-22', amount: -200, payee: 'p3', category: 'c1', notes: 'Dinner with Tia', cleared: true, imported_id: 'plaid-new' }] });
   const writes = api.writes.length;
   assert.deepEqual(await web.applyReview({ importedId: 'plaid-ignore', accountId: 'a1', resolution: { action: 'ignore' } }), { status: 'complete', transactionId: null });
   assert.equal(api.writes.length, writes);
+});
+test('retries a reviewed Plaid import after a write acknowledgement is lost', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'borton-actual-web-'));
+  const api = fakeActual();
+  const addTransactions = api.addTransactions.bind(api);
+  let rejectAfterWrite = true;
+  api.addTransactions = async (account, rows, options) => {
+    await addTransactions(account, rows, options);
+    if (rows.some((row) => row.imported_id === 'plaid-retry') && rejectAfterWrite) {
+      rejectAfterWrite = false;
+      throw new Error('write acknowledgement lost');
+    }
+  };
+  const review = { operationId: '11111111-1111-4111-8111-111111111111', importedId: 'plaid-retry', accountId: 'a1', date: '2026-10-22', amountCents: -200, merchant: 'New shop', resolution: { action: 'import', categoryId: 'c1' } };
+  await assert.rejects(() => createActualWeb({ api, dataDir: dir }).applyReview(review), /write acknowledgement lost/);
+  const result = await createActualWeb({ api, dataDir: dir }).applyReview(review);
+  assert.deepEqual(result, { status: 'complete', transactionId: 'created-1-0' });
+  assert.equal(api.transactions.filter((row) => row.imported_id === 'plaid-retry').length, 1);
+  assert.equal(api.writes.filter((write) => write.rows?.some((row) => row.imported_id === 'plaid-retry')).length, 1);
+});
+
+test('legacy review without a confirmed note preserves the Actual note', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'borton-actual-web-'));
+  const api = fakeActual([{ id: 'legacy', account: 'a1', date: '2026-11-02', amount: -2000, payee: 'p1', category: null, notes: 'keep this note', imported_id: 'legacy-source' }]);
+  await createActualWeb({ api, dataDir: dir }).applyLegacyReview({
+    operationId: '22222222-2222-4222-8222-222222222222',
+    transactionId: 'legacy', importedId: 'legacy-source', accountId: 'a1',
+    resolution: { action: 'import', categoryId: 'c1' },
+  });
+  assert.deepEqual(api.writes, [{ id: 'legacy', fields: { category: 'c1' } }]);
+  assert.equal(api.transactions.find((row) => row.id === 'legacy').notes, 'keep this note');
+});
+
+test('receipt attach changes only confirmed fields and create reuses its dedupe key', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'borton-actual-web-'));
+  const api = fakeActual([{ id: 'selected', account: 'a1', date: '2026-10-20', amount: -1500, payee: 'p1', category: 'c1', notes: 'existing note' }]);
+  api.getCategories = async () => [{ id: 'c1', name: 'Groceries' }, { id: 'c2', name: 'Travel' }, { id: 'income', name: 'Salary', is_income: true }];
+  const web = createActualWeb({ api, dataDir: dir });
+  await web.applyReceiptReview({
+    operationId: '33333333-3333-4333-8333-333333333333',
+    resolution: { action: 'attach', transactionId: 'selected', categoryId: 'c2', note: 'Confirmed note' },
+  });
+  assert.deepEqual(api.writes, [{ id: 'selected', fields: { category: 'c2', notes: 'Confirmed note' } }]);
+  assert.deepEqual({ date: api.transactions.find((row) => row.id === 'selected').date, amount: api.transactions.find((row) => row.id === 'selected').amount, payee: api.transactions.find((row) => row.id === 'selected').payee }, { date: '2026-10-20', amount: -1500, payee: 'p1' });
+
+  const receipt = {
+    operationId: '44444444-4444-4444-8444-444444444444',
+    date: '2026-10-22', amountCents: -2300, merchant: 'Receipt shop',
+    resolution: { action: 'create', accountId: 'a1', categoryId: 'c1', note: 'Receipt note' },
+  };
+  const addTransactions = api.addTransactions.bind(api);
+  let rejectAfterWrite = true;
+  api.addTransactions = async (...args) => {
+    await addTransactions(...args);
+    if (rejectAfterWrite) { rejectAfterWrite = false; throw new Error('write acknowledgement lost'); }
+  };
+  await assert.rejects(() => web.applyReceiptReview(receipt), /write acknowledgement lost/);
+  await createActualWeb({ api, dataDir: dir }).applyReceiptReview(receipt);
+  const created = api.transactions.filter((row) => row.imported_id === 'borton-receipt-44444444-4444-4444-8444-444444444444');
+  assert.equal(created.length, 1);
+  assert.equal(created[0].category, 'c1');
+  assert.deepEqual({ date: created[0].date, amount: created[0].amount, account: created[0].account, payee: created[0].payee, category: created[0].category, notes: created[0].notes }, { date: '2026-10-22', amount: -2300, account: 'a1', payee: 'p3', category: 'c1', notes: 'Receipt note' });
+});
+
+test('receipt create rejects a closed account or invalid category before writing', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'borton-actual-web-'));
+  const api = fakeActual();
+  const web = createActualWeb({ api, dataDir: dir });
+  const receipt = { date: '2026-10-22', amountCents: -2300, merchant: 'Receipt shop', resolution: { action: 'create', accountId: 'a2', categoryId: 'c1' } };
+  await assert.rejects(() => web.applyReceiptReview({ ...receipt, operationId: '55555555-5555-4555-8555-555555555555' }), /Choose a valid account/);
+  await assert.rejects(() => web.applyReceiptReview({ ...receipt, operationId: '66666666-6666-4666-8666-666666666666', resolution: { ...receipt.resolution, accountId: 'a1', categoryId: 'income' } }), /Choose a valid expense category/);
+  assert.deepEqual(api.writes, []);
+});
+
+test('split recovery after a paired debt write resumes after restart without duplicates', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'borton-actual-web-'));
+  const api = fakeActual([{ id: 'manual-split', account: 'a1', date: '2026-10-21', amount: -10000, payee: 'p1', category: 'c1', notes: 'Dinner' }]);
+  api.getAccounts = async () => [{ id: 'a1', name: "Alex's Visa", closed: false }, { id: 'owed-alex', name: 'Owed by Alex', closed: false }];
+  api.getPayees = async () => [{ id: 'p1', name: 'Corner Store' }, { id: 'owed-alex-payee', name: 'Owed by Alex', transfer_acct: 'owed-alex' }];
+  const addTransactions = api.addTransactions.bind(api);
+  let rejectAfterDebtWrite = true;
+  api.addTransactions = async (account, rows, options) => {
+    await addTransactions(account, rows, options);
+    if (account === 'owed-alex' && rejectAfterDebtWrite) {
+      rejectAfterDebtWrite = false;
+      throw new Error('write acknowledgement lost');
+    }
+  };
+  const input = { id: 'manual-split', accountId: 'a1', date: '2026-10-21', operationId: '77777777-7777-4777-8777-777777777777', mode: 'amount', shares: [{ person: 'Alex', value: 25 }] };
+  await assert.rejects(() => createActualWeb({ api, dataDir: dir }).splitTransaction(input), /write acknowledgement lost/);
+  const result = await createActualWeb({ api, dataDir: dir }).splitTransaction(input);
+  assert.equal(result.status, 'complete');
+  assert.equal(api.transactions.filter((row) => row.account === 'a1' && row.imported_id === 'borton-split-77777777-7777-4777-8777-777777777777').length, 1);
+  assert.equal(api.transactions.filter((row) => row.account === 'owed-alex' && row.imported_id === 'borton-split-debt-77777777-7777-4777-8777-777777777777').length, 1);
+  assert.equal(api.transactions.some((row) => row.id === 'manual-split'), false);
+});
+test('reviewed split reuses its operation ID after a debt write acknowledgement is lost', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'borton-actual-web-'));
+  const api = fakeActual();
+  api.getAccounts = async () => [{ id: 'a1', name: "Alex's Visa", closed: false }, { id: 'owed-alex', name: 'Owed by Alex', closed: false }];
+  api.getPayees = async () => [{ id: 'p1', name: 'Corner Store' }, { id: 'owed-alex-payee', name: 'Owed by Alex', transfer_acct: 'owed-alex' }];
+  const addTransactions = api.addTransactions.bind(api);
+  let rejectAfterDebtWrite = true;
+  api.addTransactions = async (account, rows, options) => {
+    await addTransactions(account, rows, options);
+    if (account === 'owed-alex' && rejectAfterDebtWrite) { rejectAfterDebtWrite = false; throw new Error('write acknowledgement lost'); }
+  };
+  const review = {
+    operationId: '99999999-9999-4999-8999-999999999999', importedId: 'plaid-reviewed-split',
+    accountId: 'a1', date: '2026-10-21', amountCents: -10000, merchant: 'Corner Store',
+    resolution: { action: 'import', categoryId: 'c1', split: { mode: 'amount', shares: [{ person: 'Alex', value: 25 }] } },
+  };
+  await assert.rejects(() => createActualWeb({ api, dataDir: dir }).applyReview(review), /write acknowledgement lost/);
+  const result = await createActualWeb({ api, dataDir: dir }).applyReview(review);
+  assert.equal(result.status, 'complete');
+  assert.equal(api.transactions.filter((row) => row.account === 'a1' && row.imported_id === 'plaid-reviewed-split').length, 1);
+  assert.equal(api.transactions.filter((row) => row.account === 'owed-alex' && row.imported_id === 'borton-split-debt-99999999-9999-4999-8999-999999999999').length, 1);
+});
+
+
+test('split replacement preserves an existing external imported id', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'borton-actual-web-'));
+  const api = fakeActual([{ id: 'plaid-split', account: 'a1', date: '2026-10-21', amount: -10000, payee: 'p1', category: 'c2', imported_id: 'plaid-original' }]);
+  api.getAccounts = async () => [{ id: 'a1', name: 'Visa', closed: false }, { id: 'owed-alex', name: 'Owed by Alex', closed: false }];
+  api.getPayees = async () => [{ id: 'p1', name: 'Corner Store' }, { id: 'owed-alex-payee', name: 'Owed by Alex', transfer_acct: 'owed-alex' }];
+  await createActualWeb({ api, dataDir: dir }).splitTransaction({ id: 'plaid-split', accountId: 'a1', date: '2026-10-21', operationId: '88888888-8888-4888-8888-888888888888', categoryId: 'c1', note: 'Confirmed split note', shares: [{ person: 'Alex' }] });
+  const replacement = api.transactions.find((row) => row.account === 'a1' && row.imported_id === 'plaid-original');
+  assert.deepEqual({ importedId: replacement.imported_id, category: replacement.subtransactions[0].category, note: replacement.notes }, { importedId: 'plaid-original', category: 'c1', note: 'Confirmed split note' });
 });
 
 test('clears only imported Tuition transactions and preserves their details for review', async () => {
@@ -74,6 +220,7 @@ test('clears only imported Tuition transactions and preserves their details for 
     { id: 'plaid-tuition', account: 'a1', date: '2026-11-02', amount: -2000, payee: 'p1', category: 'tuition', notes: 'keep this note', imported_id: 'plaid-tuition' },
     { id: 'manual-tuition', account: 'a1', date: '2026-11-02', amount: -3000, payee: 'p1', category: 'tuition', notes: 'do not touch' },
     { id: 'borton-tuition', account: 'a1', date: '2026-11-02', amount: -4000, payee: 'p1', category: 'tuition', notes: 'do not touch', imported_id: 'borton-web-local-row' },
+    { id: 'receipt-tuition', account: 'a1', date: '2026-11-02', amount: -4500, payee: 'p1', category: 'tuition', notes: 'do not touch', imported_id: 'borton-receipt-12345678-1234-4234-8234-123456789abc' },
   ]);
   api.getCategories = async () => [{ id: 'c1', name: 'Groceries', hidden: false }, { id: 'tuition', name: 'Tuition', hidden: false }];
   const web = createActualWeb({ api, dataDir: dir, now: () => Date.parse('2026-11-07T12:00:00Z') });

@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { findLikelyDuplicates, isValidExpenseDate, withPayeeNames } from './receipt-utils.mjs';
 import { withActualLock } from './actual-lock.mjs';
@@ -6,7 +7,13 @@ import { withActualLock } from './actual-lock.mjs';
 const DAY_MS = 24 * 60 * 60 * 1000;
 const JOURNAL_TTL = DAY_MS;
 const unique = (rows) => [...new Map(rows.map((row) => [row.id, row])).values()];
-const isExternalImport = (id) => typeof id === 'string' && id && !/^(?:borton-(?:web|split)-|bot-|agent-)/i.test(id);
+const isExternalImport = (id) => typeof id === 'string' && id && !/^(?:borton-(?:web|split|receipt)-|bot-|agent-)/i.test(id);
+const operationKey = (kind, id) => `actual:${kind}:${id}`;
+const validOperationId = (id) => {
+  if (id == null) return randomUUID();
+  if (typeof id !== 'string' || !/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(id)) throw error('A valid operation ID is required.');
+  return id;
+};
 const normalize = (row, payees, accounts, categories, owedAccountPerson) => {
   const splitTransactionIds = (row.subtransactions || []).map((line) => line.id).filter((id) => typeof id === 'string');
   const splitLines = (row.subtransactions || []).map((line) => {
@@ -44,6 +51,26 @@ export function createActualWeb({ api, dataDir, lockPath = path.join(dataDir, 'a
   let queue = Promise.resolve();
   const readJournal = () => { try { return JSON.parse(fs.readFileSync(journalPath, 'utf8')); } catch { return {}; } };
   const writeJournal = (journal) => { const tmp = `${journalPath}.tmp`; fs.writeFileSync(tmp, JSON.stringify(journal), { mode: 0o600 }); fs.renameSync(tmp, journalPath); };
+  const implicitOperationId = (kind, stableId) => {
+    const journal = readJournal(); const key = `actual:implicit:${kind}:${stableId}`;
+    if (journal[key]?.operationId) return journal[key].operationId;
+    const operationId = randomUUID(); journal[key] = { at: now(), operationId }; writeJournal(journal); return operationId;
+  };
+  const getOperation = (operationId, kind) => readJournal()[operationKey(kind, operationId)];
+  const beginOperation = (operationId, kind, request) => {
+    const journal = readJournal(); const key = operationKey(kind, operationId); const fingerprint = JSON.stringify(request);
+    if (journal[key]) {
+      if (journal[key].fingerprint !== fingerprint) throw error('An operation ID cannot be reused for different review details.');
+      return journal[key];
+    }
+    const operation = { at: now(), fingerprint, status: 'in_progress' };
+    journal[key] = operation; writeJournal(journal); return operation;
+  };
+  const saveOperation = (operationId, kind, fields) => {
+    const journal = readJournal(); const key = operationKey(kind, operationId);
+    const operation = { ...journal[key], ...fields, at: now() };
+    journal[key] = operation; writeJournal(journal); return operation;
+  };
   const runExclusive = (work) => {
     const guarded = () => withActualLock(lockPath, work);
     const next = queue.then(guarded, guarded); queue = next.catch(() => {}); return next;
@@ -69,6 +96,17 @@ export function createActualWeb({ api, dataDir, lockPath = path.join(dataDir, 'a
     const categories = new Map(unique([...visible, ...hidden]).map((row) => [row.id, row]));
     const payees = new Map(payeeRows.map((row) => [row.id, row]));
     return { accounts, categories, payees, payeeRows };
+  }
+  async function findImportedTransaction(importedId, accounts) {
+    for (const account of accounts.values()) {
+      const found = (await api.getTransactions(account.id, '1900-01-01', '2099-12-31')).find((row) => row.imported_id === importedId);
+      if (found) return found;
+    }
+    return null;
+  }
+  async function updateChecked(id, fields) {
+    const result = await api.updateTransaction(id, fields);
+    if (Array.isArray(result) && !result.length) throw error('Actual could not update this transaction.');
   }
   async function owedAccount(person) {
     const name = owedAccountName(person);
@@ -134,6 +172,125 @@ export function createActualWeb({ api, dataDir, lockPath = path.join(dataDir, 'a
       const duplicates = await duplicateRows(row);
       return { ...row, merchant: String(row.merchant).trim(), note: String(row.note || '').trim(), status: duplicates.length && !row.duplicateAcknowledged ? 'check_required' : 'ready', duplicates };
     }));
+  }
+  async function applySplitTransaction(input = {}) {
+    const { id, accountId, date, person, mode = 'equal', shares } = input;
+    if (typeof id !== 'string' || !id || typeof accountId !== 'string' || !accountId || !isValidExpenseDate(date, zonedDate(now(), timezone))) throw error('Choose a valid transaction to split.');
+    if (!['equal', 'amount', 'percent'].includes(mode)) throw error('Choose Equal, Amount, or %.');
+    const operationId = input.operationId == null ? implicitOperationId('split', JSON.stringify([accountId, id])) : validOperationId(input.operationId);
+    const hasCategory = Object.hasOwn(input, 'categoryId');
+    const hasNote = Object.hasOwn(input, 'note');
+    const request = { id, accountId, date, person: person || null, mode, shares: shares || null, hasCategory, categoryId: hasCategory ? input.categoryId : null, hasNote, note: hasNote ? input.note : null };
+    const operation = beginOperation(operationId, 'split', request);
+    if (operation.result) return operation.result;
+    await sync();
+    let plan = operation.plan;
+    if (!plan) {
+      const current = await maps();
+      const sourceAccount = current.accounts.get(accountId);
+      if (!sourceAccount || sourceAccount.closed || owedAccountPerson(sourceAccount.name)) throw error('Choose a regular expense account to split.');
+      const owner = accountOwner(sourceAccount.name);
+      const raw = (await api.getTransactions(accountId, date, date)).find((row) => row.id === id);
+      if (!raw || raw.amount >= 0 || raw.parent_id) throw error('Choose an expense to split.');
+      const childCategories = [...new Set((raw.subtransactions || []).map((line) => line.category).filter(Boolean))];
+      if ((raw.subtransactions || []).length && childCategories.length !== 1) throw error('This transaction has multiple category allocations and cannot be converted to one shared expense.');
+      const category = hasCategory ? current.categories.get(String(input.categoryId || '')) : null;
+      if (hasCategory && (!category || category.hidden || category.is_income)) throw error('Choose a valid expense category.');
+      const sourceCategoryId = hasCategory ? category.id : raw.category || childCategories[0] || null;
+      const note = hasNote ? String(input.note ?? '').trim() : String(raw.notes || '');
+      const amountCents = Math.abs(raw.amount);
+      const entries = Array.isArray(shares) && shares.length ? shares : person ? [{ person, value: null }] : [];
+      const namedShares = entries.map((entry) => ({ person: String(entry?.person || '').trim(), value: entry?.value })).filter((entry) => entry.person);
+      const shareCents = (value) => {
+        const number = Number(value);
+        if (!Number.isFinite(number) || number <= 0) throw error('Enter a positive share for each person.');
+        return mode === 'amount' ? Math.round(number * 100) : Math.round(amountCents * number / 100);
+      };
+      const resolveAmounts = (people, includeYou) => {
+        if (!people.length || people.length > 20 || new Set(people.map((entry) => entry.person.toLowerCase())).size !== people.length) throw error('Give each split a unique person.');
+        if (mode === 'equal') {
+          const each = Math.round(amountCents / (people.length + (includeYou ? 1 : 0)));
+          return people.map((entry) => ({ ...entry, amountCents: each }));
+        }
+        return people.map((entry) => {
+          if (mode === 'percent' && Number(entry.value) > 100) throw error('A percentage cannot exceed 100%.');
+          return { ...entry, amountCents: shareCents(entry.value) };
+        });
+      };
+      const importedId = raw.imported_id || `borton-split-${operationId}`;
+      const debtRows = [];
+      let mainRow; let result;
+      if (owner) {
+        const selected = entries[0] || { value: null };
+        const myShareCents = mode === 'equal' ? Math.round(amountCents / 2) : shareCents(selected.value);
+        if (myShareCents > amountCents) throw error('Your share cannot exceed the transaction total.');
+        const { account: debtAccount } = await owedAccount(owner);
+        mainRow = { account: accountId, date: String(raw.date), amount: -amountCents, payee: raw.payee, notes: [note, `${owner} paid`].filter(Boolean).join(' · '), category: sourceCategoryId, cleared: !!raw.cleared, reconciled: !!raw.reconciled, imported_id: importedId };
+        debtRows.push({ account: debtAccount.id, row: { account: debtAccount.id, date: String(raw.date), amount: -myShareCents, payee: raw.payee, notes: [note, `your share — ${owner} paid`].filter(Boolean).join(' · '), category: sourceCategoryId, cleared: false, reconciled: false, imported_id: `borton-split-debt-${operationId}` } });
+        result = { direction: 'you_owe_them', person: owner, shares: [{ person: owner, account: debtAccount.name, amountCents: myShareCents }] };
+      } else {
+        const parts = resolveAmounts(namedShares, true);
+        const totalSharedCents = parts.reduce((total, entry) => total + entry.amountCents, 0);
+        const myShareCents = amountCents - totalSharedCents;
+        if (myShareCents <= 0) throw error('Leave an amount for your share.');
+        const resolved = [];
+        for (const part of parts) {
+          const owed = await owedAccount(part.person);
+          const transferPayee = owed.maps.payeeRows.find((row) => row.transfer_acct === owed.account.id);
+          if (!transferPayee) throw error(`Could not find the transfer payee for ${owed.account.name}.`);
+          resolved.push({ ...part, account: owed.account.name, transferPayee: transferPayee.id });
+        }
+        mainRow = { account: accountId, date: String(raw.date), amount: -amountCents, payee: raw.payee, notes: note, cleared: !!raw.cleared, reconciled: !!raw.reconciled, imported_id: importedId, subtransactions: [
+          { amount: -myShareCents, category: sourceCategoryId, notes: 'your share' },
+          ...resolved.map((part) => ({ amount: -part.amountCents, payee: part.transferPayee, notes: `owed by ${part.person}` })),
+        ] };
+        result = { direction: 'they_owe_you', person: resolved[0]?.person || '', shares: resolved.map(({ person: name, account: accountName, amountCents: value }) => ({ person: name, account: accountName, amountCents: value })) };
+      }
+      plan = { sourceId: id, accountId, date: String(raw.date), importedId, mainRow, debtRows, result };
+      saveOperation(operationId, 'split', { plan, stage: 'planned' });
+    }
+    const findMain = async () => (await api.getTransactions(plan.accountId, '1900-01-01', '2099-12-31')).find((row) => row.imported_id === plan.importedId && row.id !== plan.sourceId);
+    let main = await findMain();
+    if (!main) {
+      const source = (await api.getTransactions(plan.accountId, '1900-01-01', '2099-12-31')).find((row) => row.id === plan.sourceId);
+      if (source) {
+        saveOperation(operationId, 'split', { stage: 'deleting_source' });
+        await api.deleteTransaction(plan.sourceId);
+        saveOperation(operationId, 'split', { stage: 'source_deleted' });
+      }
+      if (!(main = await findMain())) {
+        saveOperation(operationId, 'split', { stage: 'writing_main' });
+        await api.addTransactions(plan.accountId, [plan.mainRow], { runTransfers: true });
+        saveOperation(operationId, 'split', { stage: 'main_written' });
+        await api.sync(); lastSync = now();
+        main = await findMain();
+      }
+    }
+    if (!main) throw error('Could not find the replacement transaction.');
+    for (let index = 0; index < plan.debtRows.length; index += 1) {
+      const debt = plan.debtRows[index];
+      const exists = (await api.getTransactions(debt.account, '1900-01-01', '2099-12-31')).some((row) => row.imported_id === debt.row.imported_id);
+      if (exists) continue;
+      saveOperation(operationId, 'split', { stage: 'writing_debt', debtIndex: index });
+      await api.addTransactions(debt.account, [debt.row], { runTransfers: true });
+      saveOperation(operationId, 'split', { stage: 'debt_written', debtIndex: index });
+    }
+    await api.sync(); lastSync = now();
+    main = await findMain();
+    if (!main) throw error('Could not find the replacement transaction.');
+    const completed = { status: 'complete', transactionId: main.id, ...plan.result };
+    saveOperation(operationId, 'split', { status: 'complete', result: completed });
+    return completed;
+  }
+  async function splitReviewTarget({ operationId, kind, operation, targetId, accountId, date, split, categoryId, hasNote, note }) {
+    const current = getOperation(operationId, kind) || operation;
+    const progress = getOperation(operationId, 'split');
+    const id = current.splitTargetId || targetId || progress?.plan?.sourceId;
+    const targetAccountId = current.splitAccountId || accountId || progress?.plan?.accountId;
+    const targetDate = current.splitDate || date || progress?.plan?.date;
+    if (!id || !targetAccountId || !targetDate) throw error('Could not resume the reviewed split.');
+    if (!current.splitTargetId) saveOperation(operationId, kind, { splitTargetId: id, splitAccountId: targetAccountId, splitDate: targetDate });
+    return applySplitTransaction({ id, accountId: targetAccountId, date: targetDate, operationId, mode: split.mode, shares: split.shares, ...(categoryId !== undefined ? { categoryId } : {}), ...(hasNote ? { note } : {}) });
   }
   return {
     runExclusive,
@@ -214,7 +371,7 @@ export function createActualWeb({ api, dataDir, lockPath = path.join(dataDir, 'a
         let added = 0; let modified = 0;
         for (const row of rows) {
           if (!row || !accounts.get(row.accountId) || accounts.get(row.accountId).closed || !isValidExpenseDate(row.date) || !Number.isSafeInteger(row.amountCents) || !row.importedId || !row.merchant) continue;
-          const existing = (await api.getTransactions(row.accountId, row.date, row.date)).find((transaction) => transaction.imported_id === row.importedId);
+          const existing = (await api.getTransactions(row.accountId, '1900-01-01', '2099-12-31')).find((transaction) => transaction.imported_id === row.importedId);
           const foundPayee = await payee(String(row.merchant).trim());
           if (existing) {
             if (row.modified && !existing.reconciled) { await api.updateTransaction(existing.id, { date: row.date, amount: row.amountCents, payee: foundPayee.id, cleared: true }); modified += 1; }
@@ -231,27 +388,70 @@ export function createActualWeb({ api, dataDir, lockPath = path.join(dataDir, 'a
         const resolution = review.resolution || {}; const action = resolution.action;
         if (!['merge', 'import', 'ignore'].includes(action) || typeof review.importedId !== 'string' || !review.importedId) throw error('Choose a valid review decision.');
         if (action === 'ignore') return { status: 'complete', transactionId: null };
+        if (resolution.split != null && (typeof resolution.split !== 'object' || Array.isArray(resolution.split))) throw error('Choose a valid split.');
+        const operationId = review.operationId == null && resolution.split ? implicitOperationId('review', review.importedId) : validOperationId(review.operationId);
+        const hasCategory = Object.hasOwn(resolution, 'categoryId');
+        const hasNote = Object.hasOwn(resolution, 'note');
+        const request = { action, importedId: review.importedId, accountId: review.accountId, transactionId: resolution.transactionId || null, date: review.date, amountCents: review.amountCents, merchant: review.merchant, categoryId: hasCategory ? resolution.categoryId : null, hasNote, note: hasNote ? resolution.note : null, split: resolution.split || null };
+        const operation = beginOperation(operationId, 'review', request);
+        if (operation.result) return operation.result;
         await sync();
         const { accounts, categories, payeeRows } = await maps();
         const account = accounts.get(review.accountId);
         if (!account || account.closed) throw error('Choose a valid account.');
+        const category = hasCategory || action === 'import' ? categories.get(String(resolution.categoryId || '')) : null;
+        if ((action === 'import' || hasCategory) && (!category || category.hidden || category.is_income)) throw error('Choose a valid expense category.');
+        let transactionIdResult;
         if (action === 'merge') {
           const transactionId = String(resolution.transactionId || '');
           const found = (await api.getTransactions(account.id, '1900-01-01', '2099-12-31')).find((row) => row.id === transactionId);
+          if (!found && resolution.split && operation.splitTargetId) {
+            const splitResult = await splitReviewTarget({ operationId, kind: 'review', operation, accountId: account.id, split: resolution.split, categoryId: hasCategory ? category.id : undefined, hasNote, note: String(resolution.note ?? '').trim() });
+            const result = { status: 'complete', transactionId: splitResult.transactionId };
+            saveOperation(operationId, 'review', { status: 'complete', result });
+            return result;
+          }
           if (!found) throw error('Choose a transaction in the same account.');
-          await api.updateTransaction(found.id, { imported_id: review.importedId, cleared: true });
-          await api.sync(); lastSync = now();
-          return { status: 'complete', transactionId: found.id };
+          const fields = { imported_id: review.importedId, cleared: true };
+          if (hasCategory) fields.category = category.id;
+          if (hasNote) fields.notes = String(resolution.note ?? '').trim();
+          if (!Object.entries(fields).every(([key, value]) => found[key] === value)) await updateChecked(found.id, fields);
+          saveOperation(operationId, 'review', { stage: 'metadata' });
+          transactionIdResult = found.id;
+          if (resolution.split) {
+            const splitResult = await splitReviewTarget({ operationId, kind: 'review', operation, targetId: found.id, accountId: account.id, date: String(found.date), split: resolution.split, categoryId: hasCategory ? category.id : undefined, hasNote, note: String(resolution.note ?? '').trim() });
+            transactionIdResult = splitResult.transactionId;
+          }
+        } else {
+          if (!isValidExpenseDate(review.date) || !Number.isSafeInteger(review.amountCents) || !String(review.merchant || '').trim()) throw error('Review transaction details are invalid.');
+          let created = await findImportedTransaction(review.importedId, accounts);
+          if (created && created.account !== account.id) throw error('That imported transaction is already linked to another account.');
+          if (!created && !(resolution.split && operation.splitTargetId)) {
+            const name = String(review.merchant).trim(); let payee = payeeRows.find((row) => row.name.toLowerCase() === name.toLowerCase());
+            if (!payee) payee = { id: await api.createPayee({ name }), name };
+            saveOperation(operationId, 'review', { stage: 'creating', importedId: review.importedId });
+            await api.addTransactions(account.id, [{ account: account.id, date: review.date, amount: review.amountCents, payee: payee.id, category: category.id, notes: hasNote ? String(resolution.note ?? '').trim() : '', cleared: true, imported_id: review.importedId }], { runTransfers: true });
+            saveOperation(operationId, 'review', { stage: 'created' });
+            await api.sync(); lastSync = now();
+            created = await findImportedTransaction(review.importedId, accounts);
+          }
+          if (!created && resolution.split && !operation.splitTargetId) throw error('Could not find the imported transaction to split.');
+          if (created) {
+            const fields = {};
+            if (created.category !== category.id) fields.category = category.id;
+            if (hasNote && created.notes !== String(resolution.note ?? '').trim()) fields.notes = String(resolution.note ?? '').trim();
+            if (Object.keys(fields).length) await updateChecked(created.id, fields);
+          }
+          transactionIdResult = created?.id || null;
+          if (resolution.split) {
+            const splitResult = await splitReviewTarget({ operationId, kind: 'review', operation, targetId: created?.id, accountId: created?.account || account.id, date: String(created?.date || review.date), split: resolution.split, categoryId: category.id, hasNote, note: String(resolution.note ?? '').trim() });
+            transactionIdResult = splitResult.transactionId;
+          }
         }
-        if (!isValidExpenseDate(review.date) || !Number.isSafeInteger(review.amountCents) || !String(review.merchant || '').trim()) throw error('Review transaction details are invalid.');
-        const category = categories.get(String(resolution.categoryId || ''));
-        if (!category || category.hidden || category.is_income) throw error('Choose a valid expense category.');
-        const name = String(review.merchant).trim(); let payee = payeeRows.find((row) => row.name.toLowerCase() === name.toLowerCase());
-        if (!payee) payee = { id: await api.createPayee({ name }), name };
-        await api.addTransactions(account.id, [{ account: account.id, date: review.date, amount: review.amountCents, payee: payee.id, category: category.id, notes: String(resolution.note || '').trim(), cleared: true, imported_id: review.importedId }], { runTransfers: true });
         await api.sync(); lastSync = now();
-        const created = (await api.getTransactions(account.id, review.date, review.date)).find((row) => row.imported_id === review.importedId);
-        return { status: 'complete', transactionId: created?.id || null };
+        const result = { status: 'complete', transactionId: transactionIdResult };
+        saveOperation(operationId, 'review', { status: 'complete', result });
+        return result;
       });
     },
     resetImportedTuitionCategory({ dryRun = false, transactionIds } = {}) {
@@ -281,19 +481,122 @@ export function createActualWeb({ api, dataDir, lockPath = path.join(dataDir, 'a
       return runExclusive(async () => {
         const resolution = review.resolution || {};
         if (resolution.action !== 'import' || !review.transactionId || !review.importedId || !review.accountId) throw error('Choose a valid review decision.');
+        if (resolution.split != null && (typeof resolution.split !== 'object' || Array.isArray(resolution.split))) throw error('Choose a valid split.');
+        const operationId = review.operationId == null && resolution.split ? implicitOperationId('legacy-review', JSON.stringify([review.accountId, review.transactionId, review.importedId])) : validOperationId(review.operationId);
+        const hasNote = Object.hasOwn(resolution, 'note');
+        const targets = Array.isArray(review.categoryTargetIds) && review.categoryTargetIds.length ? review.categoryTargetIds : [review.transactionId];
+        const request = { transactionId: review.transactionId, importedId: review.importedId, accountId: review.accountId, targets, categoryId: resolution.categoryId, hasNote, note: hasNote ? resolution.note : null, split: resolution.split || null };
+        const operation = beginOperation(operationId, 'legacy-review', request);
+        if (operation.result) return operation.result;
         await sync();
         const { accounts, categories } = await maps();
         const account = accounts.get(review.accountId);
         const category = categories.get(String(resolution.categoryId || ''));
         if (!account || account.closed || !category || category.hidden || category.is_income) throw error('Choose a valid expense category.');
         const transaction = (await api.getTransactions(account.id, '1900-01-01', '2099-12-31')).find((row) => row.id === review.transactionId && row.imported_id === review.importedId);
+        if (!transaction && resolution.split && operation.splitTargetId) {
+          const splitResult = await splitReviewTarget({ operationId, kind: 'legacy-review', operation, accountId: account.id, split: resolution.split, categoryId: category.id, hasNote, note: String(resolution.note ?? '').trim() });
+          const result = { status: 'complete', transactionId: splitResult.transactionId };
+          saveOperation(operationId, 'legacy-review', { status: 'complete', result });
+          return result;
+        }
         if (!transaction) throw error('That imported transaction is no longer available.');
-        const targets = Array.isArray(review.categoryTargetIds) && review.categoryTargetIds.length ? review.categoryTargetIds : [transaction.id];
-        const update = async (id, fields) => { const result = await api.updateTransaction(id, fields); if (Array.isArray(result) && !result.length) throw error('Actual could not update this transaction.'); };
-        for (const id of targets) await update(id, { category: category.id, ...(id === transaction.id ? { notes: String(resolution.note || '').trim() } : {}) });
-        if (!targets.includes(transaction.id)) await update(transaction.id, { notes: String(resolution.note || '').trim() });
+        const update = async (id, fields) => {
+          const row = id === transaction.id ? transaction : (transaction.subtransactions || []).find((line) => line.id === id);
+          if (row && Object.entries(fields).every(([key, value]) => row[key] === value)) return;
+          saveOperation(operationId, 'legacy-review', { stage: 'updating', targetId: id });
+          await updateChecked(id, fields);
+          if (row) Object.assign(row, fields);
+          saveOperation(operationId, 'legacy-review', { stage: 'updated', targetId: id });
+        };
+        for (const id of targets) await update(id, { category: category.id, ...(hasNote && id === transaction.id ? { notes: String(resolution.note ?? '').trim() } : {}) });
+        if (hasNote && !targets.includes(transaction.id)) await update(transaction.id, { notes: String(resolution.note ?? '').trim() });
+        let transactionIdResult = transaction.id;
+        if (resolution.split) {
+          const splitResult = await splitReviewTarget({ operationId, kind: 'legacy-review', operation, targetId: transaction.id, accountId: account.id, date: String(transaction.date), split: resolution.split, categoryId: category.id, hasNote, note: String(resolution.note ?? '').trim() });
+          transactionIdResult = splitResult.transactionId;
+        } else {
+          await api.sync(); lastSync = now();
+        }
+        const result = { status: 'complete', transactionId: transactionIdResult };
+        saveOperation(operationId, 'legacy-review', { status: 'complete', result });
+        return result;
+      });
+    },
+    applyReceiptReview(review = {}) {
+      return runExclusive(async () => {
+        const resolution = review.resolution || {};
+        if (!['create', 'attach'].includes(resolution.action)) throw error('Choose a valid receipt decision.');
+        if (resolution.split != null && (typeof resolution.split !== 'object' || Array.isArray(resolution.split))) throw error('Choose a valid split.');
+        if (review.operationId == null) throw error('A valid operation ID is required.');
+        const operationId = validOperationId(review.operationId);
+        const hasNote = Object.hasOwn(resolution, 'note');
+        const accountId = resolution.action === 'create' ? resolution.accountId || review.accountId : null;
+        const importedId = resolution.action === 'create' ? `borton-receipt-${operationId}` : null;
+        const request = { action: resolution.action, transactionId: resolution.transactionId || null, accountId, importedId, date: review.date, amountCents: review.amountCents, merchant: review.merchant, categoryId: resolution.categoryId, hasNote, note: hasNote ? resolution.note : null, split: resolution.split || null };
+        const operation = beginOperation(operationId, 'receipt-review', request);
+        if (operation.result) return operation.result;
+        await sync();
+        const { accounts, categories, payeeRows } = await maps();
+        const category = categories.get(String(resolution.categoryId || ''));
+        if (!category || category.hidden || category.is_income) throw error('Choose a valid expense category.');
+        let transactionIdResult;
+        if (resolution.action === 'create') {
+          const account = accounts.get(accountId);
+          if (!account || account.closed) throw error('Choose a valid account.');
+          if (!isValidExpenseDate(review.date) || !Number.isSafeInteger(review.amountCents) || review.amountCents >= 0 || !String(review.merchant || '').trim()) throw error('Receipt transaction details are invalid.');
+          let created = await findImportedTransaction(importedId, accounts);
+          if (created && created.account !== account.id) throw error('That receipt transaction is already linked to another account.');
+          if (!created && !(resolution.split && operation.splitTargetId)) {
+            const name = String(review.merchant).trim(); let payee = payeeRows.find((row) => row.name.toLowerCase() === name.toLowerCase());
+            if (!payee) payee = { id: await api.createPayee({ name }), name };
+            saveOperation(operationId, 'receipt-review', { stage: 'creating', importedId });
+            await api.addTransactions(account.id, [{ account: account.id, date: review.date, amount: review.amountCents, payee: payee.id, category: category.id, notes: hasNote ? String(resolution.note ?? '').trim() : '', cleared: false, reconciled: false, imported_id: importedId }], { runTransfers: true });
+            saveOperation(operationId, 'receipt-review', { stage: 'created' });
+            await api.sync(); lastSync = now();
+            created = await findImportedTransaction(importedId, accounts);
+          }
+          if (!created && resolution.split && !operation.splitTargetId) throw error('Could not find the receipt transaction to split.');
+          if (created) {
+            const fields = {};
+            if (created.category !== category.id) fields.category = category.id;
+            if (hasNote && created.notes !== String(resolution.note ?? '').trim()) fields.notes = String(resolution.note ?? '').trim();
+            if (Object.keys(fields).length) await updateChecked(created.id, fields);
+          }
+          transactionIdResult = created?.id || null;
+          if (resolution.split) {
+            const splitResult = await splitReviewTarget({ operationId, kind: 'receipt-review', operation, targetId: created?.id, accountId: created?.account || account.id, date: String(created?.date || review.date), split: resolution.split, categoryId: category.id, hasNote, note: String(resolution.note ?? '').trim() });
+            transactionIdResult = splitResult.transactionId;
+          }
+        } else {
+          const transactionId = String(resolution.transactionId || '');
+          if (!transactionId) throw error('Choose an available Actual transaction.');
+          let transaction = null;
+          for (const account of accounts.values()) {
+            transaction = (await api.getTransactions(account.id, '1900-01-01', '2099-12-31')).find((row) => row.id === transactionId) || null;
+            if (transaction) break;
+          }
+          if (!transaction && resolution.split && operation.splitTargetId) {
+            const splitResult = await splitReviewTarget({ operationId, kind: 'receipt-review', operation, split: resolution.split, categoryId: category.id, hasNote, note: String(resolution.note ?? '').trim() });
+            const result = { status: 'complete', transactionId: splitResult.transactionId };
+            saveOperation(operationId, 'receipt-review', { status: 'complete', result });
+            return result;
+          }
+          if (!transaction) throw error('Choose an available Actual transaction.');
+          const fields = { category: category.id };
+          if (hasNote) fields.notes = String(resolution.note ?? '').trim();
+          if (!Object.entries(fields).every(([key, value]) => transaction[key] === value)) await updateChecked(transaction.id, fields);
+          saveOperation(operationId, 'receipt-review', { stage: 'metadata' });
+          transactionIdResult = transaction.id;
+          if (resolution.split) {
+            const splitResult = await splitReviewTarget({ operationId, kind: 'receipt-review', operation, targetId: transaction.id, accountId: transaction.account, date: String(transaction.date), split: resolution.split, categoryId: category.id, hasNote, note: String(resolution.note ?? '').trim() });
+            transactionIdResult = splitResult.transactionId;
+          }
+        }
         await api.sync(); lastSync = now();
-        return { status: 'complete', transactionId: transaction.id };
+        const result = { status: 'complete', transactionId: transactionIdResult };
+        saveOperation(operationId, 'receipt-review', { status: 'complete', result });
+        return result;
       });
     },
     editTransaction({ id, merchant, amountCents, date, accountId, categoryId, note = '', splitTransactionIds = [] } = {}) {
@@ -313,81 +616,14 @@ export function createActualWeb({ api, dataDir, lockPath = path.join(dataDir, 'a
         return { status: 'complete', id };
       });
     },
-    splitTransaction({ id, accountId, date, person, mode = 'equal', shares } = {}) {
-      return runExclusive(async () => {
-        if (typeof id !== 'string' || !id || typeof accountId !== 'string' || !accountId || !isValidExpenseDate(date, zonedDate(now(), timezone))) throw error('Choose a valid transaction to split.');
-        if (!['equal', 'amount', 'percent'].includes(mode)) throw error('Choose Equal, Amount, or %.');
-        await sync();
-        const current = await maps();
-        const sourceAccount = current.accounts.get(accountId);
-        if (!sourceAccount || sourceAccount.closed || owedAccountPerson(sourceAccount.name)) throw error('Choose a regular expense account to split.');
-        const owner = accountOwner(sourceAccount.name);
-        const raw = (await api.getTransactions(accountId, date, date)).find((row) => row.id === id);
-        if (!raw || raw.amount >= 0 || raw.parent_id) throw error('Choose an expense to split.');
-        const childCategories = [...new Set((raw.subtransactions || []).map((line) => line.category).filter(Boolean))];
-        if ((raw.subtransactions || []).length && childCategories.length !== 1) throw error('This transaction has multiple category allocations and cannot be converted to one shared expense.');
-        const sourceCategoryId = raw.category || childCategories[0] || null;
-        const amountCents = Math.abs(raw.amount);
-        const entries = Array.isArray(shares) && shares.length ? shares : person ? [{ person, value: null }] : [];
-        const asShare = (entry) => ({ person: String(entry?.person || '').trim(), value: entry?.value });
-        const namedShares = entries.map(asShare).filter((entry) => entry.person);
-        const shareCents = (value) => {
-          const number = Number(value);
-          if (!Number.isFinite(number) || number <= 0) throw error('Enter a positive share for each person.');
-          return mode === 'amount' ? Math.round(number * 100) : Math.round(amountCents * number / 100);
-        };
-        const resolveAmounts = (people, includeYou) => {
-          if (!people.length || people.length > 20 || new Set(people.map((entry) => entry.person.toLowerCase())).size !== people.length) throw error('Give each split a unique person.');
-          if (mode === 'equal') {
-            const each = Math.round(amountCents / (people.length + (includeYou ? 1 : 0)));
-            return people.map((entry) => ({ ...entry, amountCents: each }));
-          }
-          const result = people.map((entry) => {
-            if (mode === 'percent' && Number(entry.value) > 100) throw error('A percentage cannot exceed 100%.');
-            return { ...entry, amountCents: shareCents(entry.value) };
-          });
-          return result;
-        };
-        if (owner) {
-          const selected = entries[0] || { value: null };
-          const myShareCents = mode === 'equal' ? Math.round(amountCents / 2) : shareCents(selected.value);
-          if (myShareCents > amountCents) throw error('Your share cannot exceed the transaction total.');
-          const { account: debtAccount } = await owedAccount(owner);
-          const importedId = `borton-split-${now()}-${Math.random().toString(36).slice(2)}`;
-          await api.deleteTransaction(id);
-          await api.addTransactions(accountId, [{ account: accountId, date: String(raw.date), amount: -amountCents, payee: raw.payee, notes: [raw.notes, `${owner} paid`].filter(Boolean).join(' · '), category: sourceCategoryId, cleared: !!raw.cleared, reconciled: false, imported_id: importedId }], { runTransfers: true });
-          await api.addTransactions(debtAccount.id, [{ account: debtAccount.id, date: String(raw.date), amount: -myShareCents, payee: raw.payee, notes: [raw.notes, `your share — ${owner} paid`].filter(Boolean).join(' · '), category: sourceCategoryId, cleared: false, reconciled: false }], { runTransfers: true });
-          await api.sync(); lastSync = now();
-          const transactionId = (await api.getTransactions(accountId, String(raw.date), String(raw.date))).find((row) => row.imported_id === importedId)?.id || null;
-          return { status: 'complete', transactionId, direction: 'you_owe_them', person: owner, shares: [{ person: owner, account: debtAccount.name, amountCents: myShareCents }] };
-        }
-        const parts = resolveAmounts(namedShares, true);
-        const totalSharedCents = parts.reduce((total, entry) => total + entry.amountCents, 0);
-        const myShareCents = amountCents - totalSharedCents;
-        if (myShareCents <= 0) throw error('Leave an amount for your share.');
-        const resolved = [];
-        for (const part of parts) {
-          const result = await owedAccount(part.person);
-          const transferPayee = result.maps.payeeRows.find((row) => row.transfer_acct === result.account.id);
-          if (!transferPayee) throw error(`Could not find the transfer payee for ${result.account.name}.`);
-          resolved.push({ ...part, account: result.account.name, transferPayee: transferPayee.id });
-        }
-        const importedId = `borton-split-${now()}-${Math.random().toString(36).slice(2)}`;
-        await api.deleteTransaction(id);
-        await api.addTransactions(accountId, [{ account: accountId, date: String(raw.date), amount: -amountCents, payee: raw.payee, notes: raw.notes || '', cleared: !!raw.cleared, reconciled: false, imported_id: importedId, subtransactions: [
-          { amount: -myShareCents, category: sourceCategoryId, notes: 'your share' },
-          ...resolved.map((part) => ({ amount: -part.amountCents, payee: part.transferPayee, notes: `owed by ${part.person}` })),
-        ] }], { runTransfers: true });
-        await api.sync(); lastSync = now();
-        const transactionId = (await api.getTransactions(accountId, String(raw.date), String(raw.date))).find((row) => row.imported_id === importedId)?.id || null;
-        return { status: 'complete', transactionId, direction: 'they_owe_you', person: resolved[0]?.person || '', shares: resolved.map(({ person, account, amountCents: value }) => ({ person, account, amountCents: value })) };
-      });
+    splitTransaction(input = {}) {
+      return runExclusive(() => applySplitTransaction(input));
     },
     submitBatch({ requestId, rows }) {
       return runExclusive(async () => {
         if (!/^[A-Za-z0-9_-]{8,128}$/.test(requestId || '')) throw error('Invalid request ID.');
         const journal = readJournal();
-        for (const [key, value] of Object.entries(journal)) if (value.at < now() - JOURNAL_TTL) delete journal[key];
+        for (const [key, value] of Object.entries(journal)) if (!key.startsWith('actual:') && value.at < now() - JOURNAL_TTL) delete journal[key];
         if (journal[requestId]?.result) return journal[requestId].result;
         if (journal[requestId]?.uncertain) return { status: 'uncertain', rows: [], error: 'This request may have started writing. Check Actual before submitting again.' };
         journal[requestId] = { at: now(), uncertain: true }; writeJournal(journal);
