@@ -3,6 +3,7 @@ import fs from 'node:fs/promises';
 import test from 'node:test';
 import { request } from '../frontend/src/lib/api.js';
 import { pathForRoute, routeFromPath } from '../frontend/src/lib/router.js';
+import * as router from '../frontend/src/lib/router.js';
 
 test('reports an empty API response without exposing a JSON parse error', async () => {
   const originalFetch = globalThis.fetch;
@@ -22,6 +23,21 @@ test('routes Connections as a first-class page', () => {
 test('routes Reviews as a first-class page', () => {
   assert.deepEqual(routeFromPath('/reviews'), { view: 'reviews', transactionId: '' });
   assert.equal(pathForRoute('reviews'), '/reviews');
+});
+test('uses SPA navigation only for unmodified primary clicks', () => {
+  assert.equal(typeof router.isUnmodifiedPrimaryClick, 'function');
+  assert.equal(router.isUnmodifiedPrimaryClick({ button: 0 }), true);
+
+  for (const event of [
+    { button: 0, ctrlKey: true },
+    { button: 0, metaKey: true },
+    { button: 0, shiftKey: true },
+    { button: 0, altKey: true },
+    { button: 1 },
+    { button: 2 }
+  ]) {
+    assert.equal(router.isUnmodifiedPrimaryClick(event), false);
+  }
 });
 
 test('keeps Reviews actions out of the title area', async () => {
