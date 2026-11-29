@@ -41,7 +41,7 @@
   let plaidSyncing = new Set();
   let reviewsData = [];
   let homeReviews = [];
-  const HOME_REVIEW_PAGE_SIZE = 20;
+  const HOME_REVIEW_PAGE_SIZE = 10;
   let homeReviewTotal = 0;
   let homeReviewOffset = 0;
   let homeReviewsLoading = false;
@@ -766,47 +766,46 @@
                 {#if row.source === 'manual'}
                   <div class="attention-actions"><button class="secondary" on:click={() => resolveReview(row, 'complete')}>Mark Done</button></div>
                 {:else}
-                  <details class="attention-review" bind:open={row.reviewFormOpen}>
-                    <summary>{row.proposal ? 'Review Suggestion' : 'Give Instructions'}</summary>
+                  <div class="attention-review-entry">
+                    <form class="attention-instruction-form" on:submit|preventDefault={() => proposeHomeReview(row)}>
+                      <input type="text" bind:value={row.instructionDraft} maxlength="1000" placeholder="Groceries; receipt note" aria-label={`Instruction for ${row.merchant || 'transaction'}`} required disabled={reviewPending(row) || homeReviewBusyId === row.id}>
+                      <button type="submit" disabled={reviewPending(row) || homeReviewBusyId === row.id}>{homeReviewBusyId === row.id ? 'Suggesting…' : row.proposal ? 'Update Suggestion' : 'Suggest Changes'}</button>
+                    </form>
                     {#if row.proposal}
-                      <form class="attention-review-form" on:submit|preventDefault={() => confirmHomeReview(row)}>
-                        <label>Instruction<textarea bind:value={row.instructionDraft} rows="2" maxlength="1000" placeholder="Classify this as groceries and leave a note for the receipt." required disabled={reviewPending(row) || homeReviewBusyId === row.id}></textarea></label>
-                        <div class="attention-review-fields">
-                          <label>Category<select bind:value={row.reviewDecision.categoryId} required disabled={reviewPending(row) || homeReviewBusyId === row.id}><option value="">Choose a category</option>{#each categories as category (category.id)}<option value={category.id}>{category.name}</option>{/each}</select></label>
-                          <label>Note<textarea bind:value={row.reviewDecision.note} rows="2" maxlength="1000" placeholder="Optional note" disabled={reviewPending(row) || homeReviewBusyId === row.id}></textarea></label>
-                        </div>
-                        {#if row.source === 'plaid' || row.source === 'receipt'}
-                          <label>Transaction<select bind:value={row.reviewAction} required disabled={reviewPending(row) || homeReviewBusyId === row.id}><option value="">Choose an action</option>{#if row.source === 'plaid'}<option value="import">Import Separately</option>{#each actualReviewCandidates(row) as candidate (candidate.id)}<option value={`merge:${candidate.id}`}>Use Existing: {reviewCandidateLabel(candidate)}</option>{/each}{:else}<option value="create">Create a New Expense</option>{#each actualReviewCandidates(row) as candidate (candidate.id)}<option value={`attach:${candidate.id}`}>Attach Receipt: {reviewCandidateLabel(candidate)}</option>{/each}{/if}</select></label>
-                        {/if}
-                        {#if row.source === 'receipt'}
-                          <label>Paid From<select bind:value={row.reviewAccountId} required={row.reviewAction === 'create'} disabled={reviewPending(row) || homeReviewBusyId === row.id}><option value="">Choose an account</option>{#each accounts as account (account.id)}<option value={account.id}>{account.name}</option>{/each}</select></label>
-                        {/if}
-                        <label>Split<select bind:value={row.reviewDecision.split.mode} disabled={reviewPending(row) || homeReviewBusyId === row.id}><option value="none">No Split</option><option value="equal">Equal</option><option value="amount">By Amount</option><option value="percent">By Percent</option></select></label>
-                        {#if row.reviewDecision.split.mode !== 'none'}
-                          <div class="attention-review-shares">
-                            {#each row.reviewDecision.split.shares as share, index (index)}
-                              <div class="attention-review-share">
-                                <label>Person {index + 1}<input bind:value={share.person} required maxlength="80" disabled={reviewPending(row) || homeReviewBusyId === row.id}></label>
-                                {#if row.reviewDecision.split.mode !== 'equal'}<label>{row.reviewDecision.split.mode === 'percent' ? 'Share Percent' : 'Share Amount'}<input type="number" bind:value={share.value} min="0.01" step="0.01" required disabled={reviewPending(row) || homeReviewBusyId === row.id}></label>{/if}
-                                <button class="secondary" type="button" on:click={() => removeHomeReviewShare(row, index)} aria-label={`Remove ${share.person || 'person'} split`} disabled={row.reviewDecision.split.shares.length <= 1 || reviewPending(row) || homeReviewBusyId === row.id}>Remove</button>
-                              </div>
-                            {/each}
-                            <button class="secondary" type="button" on:click={() => addHomeReviewShare(row)} disabled={reviewPending(row) || homeReviewBusyId === row.id}>Add Person</button>
+                      <details class="attention-review" bind:open={row.reviewFormOpen}>
+                        <summary>Review Suggestion</summary>
+                        <form class="attention-review-form" on:submit|preventDefault={() => confirmHomeReview(row)}>
+                          <div class="attention-review-fields">
+                            <label>Category<select bind:value={row.reviewDecision.categoryId} required disabled={reviewPending(row) || homeReviewBusyId === row.id}><option value="">Choose a category</option>{#each categories as category (category.id)}<option value={category.id}>{category.name}</option>{/each}</select></label>
+                            <label>Note<textarea bind:value={row.reviewDecision.note} rows="2" maxlength="1000" placeholder="Optional note" disabled={reviewPending(row) || homeReviewBusyId === row.id}></textarea></label>
                           </div>
-                        {/if}
-                        {#if row.operation?.lastError}<output class="error">Retry will use the saved decision. Last error: {row.operation.lastError}</output>{/if}
-                        <div class="attention-review-actions">
-                          <button type="submit" disabled={homeReviewBusyId === row.id}>{homeReviewBusyId === row.id ? 'Saving…' : reviewPending(row) ? 'Retry Confirmation' : 'Confirm'}</button>
-                          {#if !reviewPending(row)}<button type="button" class="secondary" on:click={() => proposeHomeReview(row)} disabled={homeReviewBusyId === row.id}>Update Suggestion</button>{/if}
-                        </div>
-                      </form>
-                    {:else}
-                      <form class="attention-review-form" on:submit|preventDefault={() => proposeHomeReview(row)}>
-                        <label>Instruction<textarea bind:value={row.instructionDraft} rows="2" maxlength="1000" placeholder="Classify this as groceries and leave a note for the receipt." required></textarea></label>
-                        <button type="submit" disabled={homeReviewBusyId === row.id}>{homeReviewBusyId === row.id ? 'Suggesting…' : 'Suggest Changes'}</button>
-                      </form>
+                          {#if row.source === 'plaid' || row.source === 'receipt'}
+                            <label>Transaction<select bind:value={row.reviewAction} required disabled={reviewPending(row) || homeReviewBusyId === row.id}><option value="">Choose an action</option>{#if row.source === 'plaid'}<option value="import">Import Separately</option>{#each actualReviewCandidates(row) as candidate (candidate.id)}<option value={`merge:${candidate.id}`}>Use Existing: {reviewCandidateLabel(candidate)}</option>{/each}{:else}<option value="create">Create a New Expense</option>{#each actualReviewCandidates(row) as candidate (candidate.id)}<option value={`attach:${candidate.id}`}>Attach Receipt: {reviewCandidateLabel(candidate)}</option>{/each}{/if}</select></label>
+                          {/if}
+                          {#if row.source === 'receipt'}
+                            <label>Paid From<select bind:value={row.reviewAccountId} required={row.reviewAction === 'create'} disabled={reviewPending(row) || homeReviewBusyId === row.id}><option value="">Choose an account</option>{#each accounts as account (account.id)}<option value={account.id}>{account.name}</option>{/each}</select></label>
+                          {/if}
+                          <label>Split<select bind:value={row.reviewDecision.split.mode} disabled={reviewPending(row) || homeReviewBusyId === row.id}><option value="none">No Split</option><option value="equal">Equal</option><option value="amount">By Amount</option><option value="percent">By Percent</option></select></label>
+                          {#if row.reviewDecision.split.mode !== 'none'}
+                            <div class="attention-review-shares">
+                              {#each row.reviewDecision.split.shares as share, index (index)}
+                                <div class="attention-review-share">
+                                  <label>Person {index + 1}<input bind:value={share.person} required maxlength="80" disabled={reviewPending(row) || homeReviewBusyId === row.id}></label>
+                                  {#if row.reviewDecision.split.mode !== 'equal'}<label>{row.reviewDecision.split.mode === 'percent' ? 'Share Percent' : 'Share Amount'}<input type="number" bind:value={share.value} min="0.01" step="0.01" required disabled={reviewPending(row) || homeReviewBusyId === row.id}></label>{/if}
+                                  <button class="secondary" type="button" on:click={() => removeHomeReviewShare(row, index)} aria-label={`Remove ${share.person || 'person'} split`} disabled={row.reviewDecision.split.shares.length <= 1 || reviewPending(row) || homeReviewBusyId === row.id}>Remove</button>
+                                </div>
+                              {/each}
+                              <button class="secondary" type="button" on:click={() => addHomeReviewShare(row)} disabled={reviewPending(row) || homeReviewBusyId === row.id}>Add Person</button>
+                            </div>
+                          {/if}
+                          {#if row.operation?.lastError}<output class="error">Retry will use the saved decision. Last error: {row.operation.lastError}</output>{/if}
+                          <div class="attention-review-actions">
+                            <button type="submit" disabled={homeReviewBusyId === row.id}>{homeReviewBusyId === row.id ? 'Saving…' : reviewPending(row) ? 'Retry Confirmation' : 'Confirm'}</button>
+                          </div>
+                        </form>
+                      </details>
                     {/if}
-                  </details>
+                  </div>
                 {/if}
               </article>
             {/each}
