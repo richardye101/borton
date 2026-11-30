@@ -90,6 +90,41 @@ export function createActualWeb({ api, dataDir, lockPath = path.join(dataDir, 'a
   async function sync(force = false) {
     if (force || now() - lastSync > 15_000) { await api.sync(); lastSync = now(); }
   }
+  const purchaseGroupsPath = path.join(dataDir, 'purchase-groups.json');
+  const readPurchaseGroups = () => {
+    if (!fs.existsSync(purchaseGroupsPath)) return { version: 1, groups: [] };
+    let state;
+    try { state = JSON.parse(fs.readFileSync(purchaseGroupsPath, 'utf8')); }
+    catch { throw error('Unreadable purchase groups; preserve the file before recovery.', 500); }
+    if (state?.version !== 1 || !Array.isArray(state.groups)) throw error('Unreadable purchase groups; preserve the file before recovery.', 500);
+    const groupIds = new Set(); const transactionIds = new Set();
+    for (const group of state.groups) {
+      if (typeof group?.id !== 'string' || !group.id || groupIds.has(group.id) || typeof group.comment !== 'string' || !group.comment.trim() || group.comment.length > 1000 || !Number.isFinite(group.createdAt) || !Array.isArray(group.transactionIds) || group.transactionIds.length < 2 || group.transactionIds.length > 50) throw error('Unreadable purchase groups; preserve the file before recovery.', 500);
+      groupIds.add(group.id);
+      for (const id of group.transactionIds) {
+        if (typeof id !== 'string' || !id || transactionIds.has(id)) throw error('Unreadable purchase groups; preserve the file before recovery.', 500);
+        transactionIds.add(id);
+      }
+    }
+    return state;
+  };
+  const writePurchaseGroups = (state) => {
+    const temporary = `${purchaseGroupsPath}.tmp`; const fd = fs.openSync(temporary, 'w', 0o600);
+    try { fs.fchmodSync(fd, 0o600); fs.writeFileSync(fd, JSON.stringify(state)); fs.fsyncSync(fd); }
+    finally { fs.closeSync(fd); }
+    fs.renameSync(temporary, purchaseGroupsPath);
+  };
+  const rowsWithPurchaseGroups = (rows) => {
+    const grouped = new Map();
+    for (const group of readPurchaseGroups().groups) {
+      const purchaseGroup = { id: group.id, comment: group.comment, transactionIds: group.transactionIds };
+      for (const id of group.transactionIds) grouped.set(id, purchaseGroup);
+    }
+    return rows.map((row) => {
+      const purchaseGroup = grouped.get(row.id);
+      return purchaseGroup ? { ...row, purchaseGroup } : row;
+    });
+  };
   async function maps() {
     const [allAccounts, visible, hidden, payeeRows] = await Promise.all([api.getAccounts(), api.getCategories(), api.getCategories({ hidden: true }), api.getPayees()]);
     const accounts = new Map(allAccounts.map((row) => [row.id, row]));
@@ -146,7 +181,8 @@ export function createActualWeb({ api, dataDir, lockPath = path.join(dataDir, 'a
     const startAt = Math.max(Number(offset) || 0, 0);
     const requestedLimit = Number(limit);
     const page = requestedLimit === 0 ? filtered.slice(startAt) : filtered.slice(startAt, startAt + Math.min(requestedLimit || 50, 5000));
-    return paged ? { rows: page, total: filtered.length } : page;
+    const grouped = rowsWithPurchaseGroups(page);
+    return paged ? { rows: grouped, total: filtered.length } : grouped;
   }
   const breakdown = (rows, field, filters) => [...rows.reduce((groups, row) => {
     const id = field === 'category' ? row.categoryId || 'uncategorized' : field === 'account' ? row.accountId : row.date.slice(0, 7);
@@ -597,6 +633,65 @@ export function createActualWeb({ api, dataDir, lockPath = path.join(dataDir, 'a
         const result = { status: 'complete', transactionId: transactionIdResult };
         saveOperation(operationId, 'receipt-review', { status: 'complete', result });
         return result;
+      });
+    },
+    createPurchaseGroup(input = {}) {
+      return runExclusive(async () => {
+        const { members, categoryId, comment } = input && typeof input === 'object' ? input : {};
+        if (!Array.isArray(members) || members.length < 2 || members.length > 50 || members.some((member) => !member || typeof member.id !== 'string' || !member.id || typeof member.accountId !== 'string' || !member.accountId || typeof member.date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(member.date))) throw error('Choose 2–50 valid transaction members.');
+        const transactionIds = members.map((member) => member.id);
+        if (new Set(transactionIds).size !== transactionIds.length) throw error('Choose each transaction only once.');
+        if (typeof comment !== 'string' || !comment.trim() || comment.trim().length > 1000) throw error('Enter a comment between 1 and 1000 characters.');
+        if (typeof categoryId !== 'string' || !categoryId) throw error('Choose a valid expense category.');
+        const stored = readPurchaseGroups();
+        const existingIds = new Set(stored.groups.flatMap((group) => group.transactionIds));
+        if (transactionIds.some((id) => existingIds.has(id))) throw error('A selected transaction is already grouped.');
+        const { categories } = await maps();
+        const category = categories.get(categoryId);
+        if (!category || category.hidden || category.is_income) throw error('Choose a valid expense category.');
+        const dates = members.map((member) => member.date).sort();
+        const currentRows = await transactions({ start: dates[0], end: dates.at(-1), limit: 0 });
+        const rowsById = new Map(currentRows.map((row) => [row.id, row]));
+        const selectedRows = members.map((member) => {
+          const row = rowsById.get(member.id);
+          if (!row || row.accountId !== member.accountId || row.date !== member.date) throw error('A selected transaction has changed. Reload and try again.');
+          if (!row.isExpense || row.debt || row.sharedDebt) throw error('Only regular expense transactions can be grouped.');
+          if (row.splitTransactionIds?.length) throw error('Split transactions cannot be grouped.');
+          if (row.purchaseGroup) throw error('A selected transaction is already grouped.');
+          return row;
+        });
+        const group = { id: randomUUID(), comment: comment.trim(), transactionIds, createdAt: now() };
+        const changed = [];
+        try {
+          for (const row of selectedRows) {
+            changed.push({ id: row.id, categoryId: row.categoryId });
+            await updateChecked(row.id, { category: categoryId });
+          }
+          await sync(true);
+          writePurchaseGroups({ version: 1, groups: [...stored.groups, group] });
+          return { status: 'complete', group };
+        } catch (cause) {
+          const rollbackErrors = [];
+          for (const row of changed.reverse()) {
+            try { await updateChecked(row.id, { category: row.categoryId }); }
+            catch (rollbackError) { rollbackErrors.push(rollbackError); }
+          }
+          if (changed.length) {
+            try { await sync(true); }
+            catch (rollbackError) { rollbackErrors.push(rollbackError); }
+          }
+          if (rollbackErrors.length) throw error(`Purchase group failed and category rollback was incomplete: ${rollbackErrors.map((rollbackError) => rollbackError.message).join('; ')}`, 500);
+          throw cause;
+        }
+      });
+    },
+    removePurchaseGroup(input = {}) {
+      return runExclusive(async () => {
+        const id = input && typeof input === 'object' ? input.id : null;
+        const stored = readPurchaseGroups();
+        if (typeof id !== 'string' || !stored.groups.some((group) => group.id === id)) throw error('Purchase group not found.', 404);
+        writePurchaseGroups({ version: 1, groups: stored.groups.filter((group) => group.id !== id) });
+        return { status: 'complete', id };
       });
     },
     editTransaction({ id, merchant, amountCents, date, accountId, categoryId, note = '', splitTransactionIds = [] } = {}) {
