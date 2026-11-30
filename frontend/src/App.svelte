@@ -2,6 +2,7 @@
   import { onMount, tick } from 'svelte';
   import { request } from './lib/api.js';
   import { createSummaryCache } from './lib/client-state.js';
+  import { createReviewPageStability } from './lib/review-page-stability.js';
   import { isUnmodifiedPrimaryClick, pathForRoute, routeFromPath } from './lib/router.js';
   import { itemName, matchItem } from './lib/expense-form.js';
   import Picker from './lib/Picker.svelte';
@@ -41,6 +42,7 @@
   let plaidSyncing = new Set();
   let reviewsData = [];
   let homeReviews = [];
+  const homeReviewPageStability = createReviewPageStability();
   const HOME_REVIEW_PAGE_SIZE = 10;
   const HOME_REVIEW_REFILL_SIZE = 5;
   let homeReviewTotal = 0;
@@ -95,14 +97,11 @@
   async function loadHomeReviews(offset = 0, { append = false, limit = HOME_REVIEW_PAGE_SIZE } = {}) {
     homeReviewsLoading = true; homeReviewError = '';
     try {
-      let page;
-      while (true) {
-        const pageOffset = offset;
-        page = await request(`/api/reviews?status=open&offset=${pageOffset}&limit=${limit}&paged=true`, { csrf });
-        if (!Array.isArray(page?.rows) || !Number.isSafeInteger(page.total) || page.total < 0) throw new Error('The review queue returned an invalid page.');
-        if (append && homeReviews.length !== pageOffset) { offset = homeReviews.length; continue; }
-        break;
-      }
+      const page = await homeReviewPageStability.loadPage(
+        (pageOffset) => request(`/api/reviews?status=open&offset=${pageOffset}&limit=${limit}&paged=true`, { csrf }),
+        () => append ? homeReviews.length : offset
+      );
+      if (!Array.isArray(page?.rows) || !Number.isSafeInteger(page.total) || page.total < 0) throw new Error('The review queue returned an invalid page.');
       const rows = page.rows.map(normalizeHomeReview);
       homeReviews = append ? [...homeReviews, ...rows.filter((row) => !homeReviews.some((current) => current.id === row.id))] : rows;
       homeReviewTotal = page.total;
@@ -325,13 +324,15 @@
     const resolution = { action, categoryId: row.reviewDecision.categoryId, ...(row.reviewDecision.note ? { note: row.reviewDecision.note } : {}), ...(row.reviewDecision.split?.mode && row.reviewDecision.split.mode !== 'none' ? { split: row.reviewDecision.split } : {}), ...(transactionId ? { transactionId } : {}), ...(row.source === 'receipt' && action === 'create' ? { accountId: row.reviewAccountId } : {}) };
     homeReviewBusyId = row.id; homeReviewError = '';
     try {
-      await request(`/api/reviews/${encodeURIComponent(row.id)}/confirm`, { csrf, method: 'POST', body: { proposalId: row.proposal.id, resolution } });
+      await homeReviewPageStability.trackCompletion(async () => {
+        await request(`/api/reviews/${encodeURIComponent(row.id)}/confirm`, { csrf, method: 'POST', body: { proposalId: row.proposal.id, resolution } });
+        homeReviews = homeReviews.filter((current) => current.id !== row.id);
+      });
     } catch (error) {
       homeReviewError = error.message;
       homeReviewBusyId = '';
       return;
     }
-    homeReviews = homeReviews.filter((current) => current.id !== row.id);
     await homeReviewCompleted();
     try { await loadBoot({ refreshView: false }); } catch (error) { homeReviewError = error.message; }
     homeReviewBusyId = '';
@@ -373,7 +374,21 @@
     finally { reviewLaterBusy = false; }
   }
   async function auditHistoricalReviews() { if (reviewAuditing) return; reviewAuditing = true; reviewsError = ''; reviewAuditNotice = ''; try { const result = await request('/api/reviews/audit-history', { csrf, method: 'POST', body: {} }); reviewsStatus = 'completed'; reviewAuditNotice = result.staged ? `${result.staged} verified historical imports added.` : result.existing ? 'Historical imports are already shown.' : 'No verified historical imports found.'; await loadReviews(); } catch (error) { reviewsError = error.message; } finally { reviewAuditing = false; } }
-  async function resolveReview(row, action, transactionId = '', fields = {}) { const completingHomeRow = view === 'home' && action === 'complete'; try { await request(`/api/reviews/${encodeURIComponent(row.id)}/resolve`, { csrf, method: 'POST', body: { resolution: { action, ...(transactionId ? { transactionId } : {}), ...fields } } }); reviewDetailId = ''; reviewDetail = null; if (view === 'reviews') await loadReviews(); if (completingHomeRow) { homeReviews = homeReviews.filter((current) => current.id !== row.id); await homeReviewCompleted(); } await loadBoot({ refreshView: !completingHomeRow }); } catch (error) { if (completingHomeRow) homeReviewError = error.message; else reviewsError = error.message; } }
+  async function resolveReview(row, action, transactionId = '', fields = {}) {
+    const completingHomeRow = view === 'home' && action === 'complete';
+    const resolve = async () => {
+      await request(`/api/reviews/${encodeURIComponent(row.id)}/resolve`, { csrf, method: 'POST', body: { resolution: { action, ...(transactionId ? { transactionId } : {}), ...fields } } });
+      if (completingHomeRow) homeReviews = homeReviews.filter((current) => current.id !== row.id);
+    };
+    try {
+      if (completingHomeRow) await homeReviewPageStability.trackCompletion(resolve);
+      else await resolve();
+      reviewDetailId = ''; reviewDetail = null;
+      if (view === 'reviews') await loadReviews();
+      if (completingHomeRow) await homeReviewCompleted();
+      await loadBoot({ refreshView: !completingHomeRow });
+    } catch (error) { if (completingHomeRow) homeReviewError = error.message; else reviewsError = error.message; }
+  }
   async function importReviewedTransaction(row) {
     const category = matchItem(categories, reviewDraft.category);
     if (!category) { reviewsError = 'Choose a category before importing.'; return; }
