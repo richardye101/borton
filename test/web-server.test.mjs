@@ -40,6 +40,9 @@ test('serves static assets and guards API routes with login, session and CSRF', 
   const app = { bootstrap: async () => ({ transactions: [] }), summary: async (query) => ({ days: Number(query.days), totalCents: 1234 }), transcribe: async ({ buffer, mime }) => ({ text: `${mime}:${buffer.toString()}` }), editTransaction: async (payload) => ({ status: 'complete', id: payload.id }), assistantMessages: async () => [{ id: 'job-1', text: 'Classify these', status: 'complete', response: 'Plan ready' }], plaidConnections: async () => ({ configured: true, connections: [] }), plaidSync: async ({ id }) => ({ id, added: 1 }), reviews: async (query) => query.paged === 'true' ? { rows: [{ id: 'plaid:one', status: query.status }], total: 41, attentionTransactionIds: ['actual-1'] } : [{ id: 'plaid:one', status: query.status }], resolveReview: async ({ id, resolution }) => ({ id, status: 'completed', resolution }), resolveCategorization: async ({ transactionId }) => ({ resolved: transactionId === 'actual-1' ? 1 : 0 }), stageReviewLater: async (payload) => ({ id: payload.transactionId, status: 'later' }), uploadReceipts: async ({ files }) => ({ rows: files.map((file) => ({ mime: file.mime, bytes: file.buffer.length })) }), auditReviewHistory: async () => ({ scanned: 2, matched: 1, staged: 1, existing: 0 }), resetImportedTuitionCategory: async () => ({ staged: 1, existing: 0 }) };
   app.proposeReview = async ({ id, instruction }) => ({ id, instruction });
   app.confirmReview = async ({ id, proposalId, resolution }) => ({ id, proposalId, resolution });
+  const groupCalls = [];
+  app.createPurchaseGroup = async (payload) => { groupCalls.push(['create', payload]); return { status: 'complete', group: { id: 'group-1' } }; };
+  app.removePurchaseGroup = async (payload) => { groupCalls.push(['remove', payload]); return { status: 'complete', id: payload.id }; };
   await withServer({ auth, app, staticDir, allowedRemote: ['127.0.0.1'] }, async (port) => {
     const page = await request(port);
     assert.equal(page.status, 200);
@@ -58,11 +61,14 @@ test('serves static assets and guards API routes with login, session and CSRF', 
     assert.equal(clearedPasswordQuery.status, 303);
     assert.equal(clearedPasswordQuery.headers.location, '/');
     assert.equal((await request(port, { path: '/api/bootstrap' })).status, 401);
+    assert.equal((await request(port, { method: 'POST', path: '/api/purchase-groups', headers: { 'content-type': 'application/json' }, body: '{}' })).status, 401);
 
     const login = await request(port, { method: 'POST', path: '/login', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ password: 'password' }) });
     assert.equal(login.status, 200);
     const cookie = login.headers['set-cookie'][0].split(';')[0];
     const csrf = JSON.parse(login.body).csrf;
+    const createPayload = { members: [{ id: 'one', accountId: 'a1', date: '2026-10-23' }, { id: 'two', accountId: 'a1', date: '2026-10-22' }], categoryId: 'c1', comment: 'Shared' };
+    assert.equal((await request(port, { method: 'POST', path: '/api/purchase-groups', headers: { cookie, 'content-type': 'application/json' }, body: JSON.stringify(createPayload) })).status, 403);
     const restored = await request(port, { path: '/api/session', headers: { cookie } });
     assert.equal(restored.status, 200);
     assert.equal(JSON.parse(restored.body).csrf, csrf);
@@ -95,6 +101,13 @@ test('serves static assets and guards API routes with login, session and CSRF', 
     assert.deepEqual(JSON.parse(summary.body), { days: 30, totalCents: 1234 });
     const edited = await request(port, { method: 'POST', path: '/api/transactions/edit', headers: { cookie, 'x-csrf-token': csrf, 'content-type': 'application/json' }, body: JSON.stringify({ id: 'transaction-1' }) });
     assert.deepEqual(JSON.parse(edited.body), { status: 'complete', id: 'transaction-1' });
+    const createdGroup = await request(port, { method: 'POST', path: '/api/purchase-groups', headers: { cookie, 'x-csrf-token': csrf, 'content-type': 'application/json' }, body: JSON.stringify(createPayload) });
+    assert.equal(createdGroup.status, 200);
+    assert.deepEqual(JSON.parse(createdGroup.body), { status: 'complete', group: { id: 'group-1' } });
+    const removedGroup = await request(port, { method: 'POST', path: '/api/purchase-groups/remove', headers: { cookie, 'x-csrf-token': csrf, 'content-type': 'application/json' }, body: JSON.stringify({ id: 'group-1' }) });
+    assert.equal(removedGroup.status, 200);
+    assert.deepEqual(JSON.parse(removedGroup.body), { status: 'complete', id: 'group-1' });
+    assert.deepEqual(groupCalls, [['create', createPayload], ['remove', { id: 'group-1' }]]);
     const logout = await request(port, { method: 'POST', path: '/logout', headers: { cookie, 'x-csrf-token': csrf, 'content-type': 'application/json' }, body: '{}' });
     assert.deepEqual(JSON.parse(logout.body), { status: 'complete' });
     assert.match(logout.headers['set-cookie'][0], /borton_session=; Max-Age=0/);

@@ -76,3 +76,17 @@ test('exposes staged reviews and receipt uploads without bypassing the review qu
   assert.deepEqual(await app.confirmReview({ id: 'plaid:one', proposalId: 'proposal-1', resolution: { action: 'import' } }), { id: 'plaid:one', status: 'completed' });
   assert.deepEqual(calls.slice(-2), [['propose', { id: 'plaid:one', instruction: 'Split with Alex.' }], ['confirm', { id: 'plaid:one', proposalId: 'proposal-1', resolution: { action: 'import' } }]]);
 });
+
+test('forwards purchase-group actions to Actual', async () => {
+  const calls = [];
+  const actual = {
+    async createPurchaseGroup(payload) { calls.push(['create', payload]); return { status: 'complete', group: { id: 'group-1' } }; },
+    async removePurchaseGroup(payload) { calls.push(['remove', payload]); return { status: 'complete', id: payload.id }; },
+  };
+  const app = createWebApplication({ actual, extractor: {} });
+  const createPayload = { members: [{ id: 'one' }, { id: 'two' }], categoryId: 'c1', comment: 'Shared' };
+
+  assert.deepEqual(await app.createPurchaseGroup(createPayload), { status: 'complete', group: { id: 'group-1' } });
+  assert.deepEqual(await app.removePurchaseGroup({ id: 'group-1' }), { status: 'complete', id: 'group-1' });
+  assert.deepEqual(calls, [['create', createPayload], ['remove', { id: 'group-1' }]]);
+});
