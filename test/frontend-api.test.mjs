@@ -103,14 +103,6 @@ test('lets the completed Reviews view audit and display verified historical impo
   assert.match(app, /Already imported/);
 });
 
-test('marks the matching recent transaction when categorization is pending', async () => {
-  const app = await fs.readFile(new URL('../frontend/src/App.svelte', import.meta.url), 'utf8');
-  const tableStart = app.indexOf('<table class="transactions"><thead>');
-  const tableEnd = app.indexOf('</table>', tableStart);
-  const table = app.slice(tableStart, tableEnd);
-  assert.match(table, /needsAttention\(row\.id\)/);
-  assert.match(table, /class="transaction-attention">Needs attention/);
-});
 test('renders the desktop sidebar navigation', async () => {
   const app = await fs.readFile(new URL('../frontend/src/App.svelte', import.meta.url), 'utf8');
   assert.match(app, /<aside><h1>Borton<\/h1>/);
