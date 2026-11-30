@@ -42,8 +42,10 @@
   let reviewsData = [];
   let homeReviews = [];
   const HOME_REVIEW_PAGE_SIZE = 10;
+  const HOME_REVIEW_REFILL_SIZE = 5;
   let homeReviewTotal = 0;
-  let homeReviewOffset = 0;
+  let homeReviewCompletionCount = 0;
+  let homeReviewRefillsPending = 0;
   let homeReviewsLoading = false;
   let homeReviewError = '';
   let homeAttentionTransactionIds = [];
@@ -90,6 +92,45 @@
   let splitShares = [{ person: '', value: '' }];
   let detailLoadVersion = 0;
   const summaryCache = createSummaryCache();
+  async function loadHomeReviews(offset = 0, { append = false, limit = HOME_REVIEW_PAGE_SIZE } = {}) {
+    homeReviewsLoading = true; homeReviewError = '';
+    try {
+      const page = await request(`/api/reviews?status=open&offset=${offset}&limit=${limit}&paged=true`, { csrf });
+      if (!Array.isArray(page?.rows) || !Number.isSafeInteger(page.total) || page.total < 0) throw new Error('The review queue returned an invalid page.');
+      const rows = page.rows.map(normalizeHomeReview);
+      homeReviews = append ? [...homeReviews, ...rows.filter((row) => !homeReviews.some((current) => current.id === row.id))] : rows;
+      homeReviewTotal = page.total;
+      homeAttentionTransactionIds = Array.isArray(page.attentionTransactionIds) ? page.attentionTransactionIds : homeAttentionTransactionIds;
+    } catch (error) { homeReviewError = error.message; }
+    finally {
+      homeReviewsLoading = false;
+      if (homeReviewRefillsPending) {
+        if (homeReviews.length < homeReviewTotal) {
+          homeReviewRefillsPending -= 1;
+          await replenishHomeReviews();
+        } else {
+          homeReviewRefillsPending = 0;
+        }
+      }
+    }
+  }
+  async function loadMoreHomeReviews() {
+    if (homeReviewsLoading || homeReviews.length >= homeReviewTotal) return;
+    await loadHomeReviews(homeReviews.length, { append: true, limit: HOME_REVIEW_PAGE_SIZE });
+  }
+  async function replenishHomeReviews() {
+    if (homeReviewsLoading) { homeReviewRefillsPending += 1; return; }
+    if (homeReviews.length >= homeReviewTotal) return;
+    await loadHomeReviews(homeReviews.length, { append: true, limit: HOME_REVIEW_REFILL_SIZE });
+  }
+  async function homeReviewCompleted() {
+    homeReviewCompletionCount += 1;
+    homeReviewTotal = Math.max(0, homeReviewTotal - 1);
+    if (homeReviewCompletionCount === HOME_REVIEW_REFILL_SIZE) {
+      homeReviewCompletionCount = 0;
+      await replenishHomeReviews();
+    }
+  }
 
   onMount(() => {
     hideAmounts = localStorage.getItem('borton-hide-amounts') === '1';
@@ -163,12 +204,12 @@
     return `${date.year}-${date.month}-${date.day}`;
   }
 
-  async function loadBoot() {
+  async function loadBoot({ refreshView = true } = {}) {
     const data = await request('/api/bootstrap', { csrf });
     boot = data;
     transactions = data.transactions; recentUpdatedAt = new Date();
     signedIn = true;
-    await applyView(view, routeTransactionId);
+    if (refreshView) await applyView(view, routeTransactionId);
   }
 
   async function signIn() {
@@ -231,23 +272,6 @@
   }
 
   async function loadPlaid() { plaidError = ''; try { plaidData = await request('/api/plaid/connections', { csrf }); } catch (error) { plaidError = error.message; } }
-  async function loadHomeReviews(offset = homeReviewOffset) {
-    homeReviewsLoading = true; homeReviewError = '';
-    try {
-      offset = Math.max(Number(offset) || 0, 0);
-      const readPage = async (start) => {
-        const page = await request(`/api/reviews?status=open&offset=${start}&limit=${HOME_REVIEW_PAGE_SIZE}&paged=true`, { csrf });
-        if (!Array.isArray(page?.rows) || !Number.isSafeInteger(page.total) || page.total < 0) throw new Error('The review queue returned an invalid page.');
-        return page;
-      };
-      let page = await readPage(offset);
-      const lastOffset = Math.max(0, Math.ceil(page.total / HOME_REVIEW_PAGE_SIZE) * HOME_REVIEW_PAGE_SIZE - HOME_REVIEW_PAGE_SIZE);
-      if (offset > lastOffset) { offset = lastOffset; page = await readPage(offset); }
-      homeReviews = page.rows.map(normalizeHomeReview); homeReviewTotal = page.total; homeReviewOffset = offset;
-      homeAttentionTransactionIds = Array.isArray(page.attentionTransactionIds) ? page.attentionTransactionIds : [];
-    } catch (error) { homeReviewError = error.message; }
-    finally { homeReviewsLoading = false; }
-  }
   function reviewActionValue(decision) { return decision?.action === 'merge' || decision?.action === 'attach' ? `${decision.action}:${decision.transactionId || ''}` : decision?.action || ''; }
   function normalizeHomeReview(row) {
     const decision = row.operation?.status === 'pending' ? row.operation.decision : row.proposal;
@@ -297,12 +321,13 @@
     try {
       await request(`/api/reviews/${encodeURIComponent(row.id)}/confirm`, { csrf, method: 'POST', body: { proposalId: row.proposal.id, resolution } });
     } catch (error) {
-      await loadHomeReviews(homeReviewOffset);
       homeReviewError = error.message;
       homeReviewBusyId = '';
       return;
     }
-    try { await loadBoot(); } catch (error) { await loadHomeReviews(homeReviewOffset); homeReviewError = error.message; }
+    homeReviews = homeReviews.filter((current) => current.id !== row.id);
+    await homeReviewCompleted();
+    try { await loadBoot({ refreshView: false }); } catch (error) { homeReviewError = error.message; }
     homeReviewBusyId = '';
   }
   async function loadReviews() { reviewsError = ''; try { reviewsData = await request(`/api/reviews?status=${encodeURIComponent(reviewsStatus)}&query=${encodeURIComponent(reviewQuery)}`, { csrf }); if (reviewsStatus === 'open' && !reviewQuery && reviewsData.length === 0) { const completed = await request('/api/reviews?status=completed', { csrf }); if (completed.some((row) => row.historical)) { reviewsStatus = 'completed'; reviewsData = completed; } } } catch (error) { reviewsError = error.message; } }
@@ -342,7 +367,7 @@
     finally { reviewLaterBusy = false; }
   }
   async function auditHistoricalReviews() { if (reviewAuditing) return; reviewAuditing = true; reviewsError = ''; reviewAuditNotice = ''; try { const result = await request('/api/reviews/audit-history', { csrf, method: 'POST', body: {} }); reviewsStatus = 'completed'; reviewAuditNotice = result.staged ? `${result.staged} verified historical imports added.` : result.existing ? 'Historical imports are already shown.' : 'No verified historical imports found.'; await loadReviews(); } catch (error) { reviewsError = error.message; } finally { reviewAuditing = false; } }
-  async function resolveReview(row, action, transactionId = '', fields = {}) { try { await request(`/api/reviews/${encodeURIComponent(row.id)}/resolve`, { csrf, method: 'POST', body: { resolution: { action, ...(transactionId ? { transactionId } : {}), ...fields } } }); reviewDetailId = ''; reviewDetail = null; if (view === 'reviews') await loadReviews(); await loadHomeReviews(); await loadBoot(); } catch (error) { reviewsError = error.message; } }
+  async function resolveReview(row, action, transactionId = '', fields = {}) { const completingHomeRow = view === 'home' && action === 'complete'; try { await request(`/api/reviews/${encodeURIComponent(row.id)}/resolve`, { csrf, method: 'POST', body: { resolution: { action, ...(transactionId ? { transactionId } : {}), ...fields } } }); reviewDetailId = ''; reviewDetail = null; if (view === 'reviews') await loadReviews(); if (completingHomeRow) { homeReviews = homeReviews.filter((current) => current.id !== row.id); await homeReviewCompleted(); } await loadBoot({ refreshView: !completingHomeRow }); } catch (error) { if (completingHomeRow) homeReviewError = error.message; else reviewsError = error.message; } }
   async function importReviewedTransaction(row) {
     const category = matchItem(categories, reviewDraft.category);
     if (!category) { reviewsError = 'Choose a category before importing.'; return; }
@@ -758,8 +783,8 @@
       {#if view === 'home'}
         {#if homeReviewError}<output class="error">{homeReviewError}</output>{/if}
         {#if homeReviewTotal}
-          <section class="attention-list" aria-labelledby="needs-attention-title">
-            <header><div><h2 id="needs-attention-title">Needs attention</h2></div><nav class="attention-pagination" aria-label="Review queue pages"><span aria-live="polite">{#if homeReviewsLoading}Loading…{:else}Showing {homeReviewOffset + 1}–{Math.min(homeReviewOffset + homeReviews.length, homeReviewTotal)} of {homeReviewTotal}{/if}</span><button class="secondary" disabled={homeReviewsLoading || homeReviewOffset === 0} on:click={() => loadHomeReviews(Math.max(0, homeReviewOffset - HOME_REVIEW_PAGE_SIZE))}>Previous</button><button class="secondary" disabled={homeReviewsLoading || homeReviewOffset + homeReviews.length >= homeReviewTotal} on:click={() => loadHomeReviews(homeReviewOffset + HOME_REVIEW_PAGE_SIZE)}>Next</button></nav></header>
+          <section class="card attention-list" aria-labelledby="needs-attention-title">
+            <header><div><h2 id="needs-attention-title">Needs attention</h2></div><nav class="attention-pagination" aria-label="Review queue"><span aria-live="polite">{#if homeReviewsLoading}Loading…{:else}{homeReviews.length} of {homeReviewTotal}{/if}</span></nav></header>
             {#each homeReviews as row (row.id)}
               <article class="attention-row">
                 <div class="attention-review-summary"><strong>{row.merchant || (row.source === 'receipt' ? 'Receipt uploaded' : 'Transaction')}</strong><p>{row.account || 'Account pending'}{#if row.amountCents != null} · {money(Math.abs(row.amountCents))}{/if}{#if existingTransactionReview(row)} · Categorize this imported transaction{/if}</p></div>
@@ -809,6 +834,9 @@
                 {/if}
               </article>
             {/each}
+            {#if homeReviews.length < homeReviewTotal}
+              <footer class="attention-feed-footer"><button class="secondary" disabled={homeReviewsLoading} on:click={loadMoreHomeReviews}>{homeReviewsLoading ? 'Loading…' : 'Load more'}</button></footer>
+            {/if}
           </section>
         {/if}
         <section class="card"><div class="toolbar page-toolbar"><h2>Recent expenses</h2><div class="toolbar-actions"><button class="icon-button" class:pressed={hideAmounts} on:click={toggleAmounts} aria-label={hideAmounts ? 'Show amounts' : 'Hide amounts'} title={hideAmounts ? 'Show amounts' : 'Hide amounts'}>{@html hideAmounts ? '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 3 18 18M10.6 10.6a2 2 0 0 0 2.8 2.8M9.9 5.1A10.8 10.8 0 0 1 12 4c5.2 0 8.8 5.1 9.8 8-0.4 1.1-1.2 2.6-2.5 4M6.2 6.2C4.2 7.8 2.8 10.2 2.2 12c1 2.9 4.6 8 9.8 8 1.3 0 2.5-.3 3.6-.8"/></svg>' : '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.2 12C3.2 9.1 6.8 4 12 4s8.8 5.1 9.8 8c-1 2.9-4.6 8-9.8 8S3.2 14.9 2.2 12Z"/><circle cx="12" cy="12" r="3"/></svg>' }</button><button class="icon-button" on:click={loadBoot} aria-label="Refresh recent expenses" title={`Updated ${new Date(boot.syncedAt).toLocaleString()}`}>↻</button>{#if recentUpdatedAt}<small class="updated">Updated {recentUpdatedAt.toLocaleString()}</small>{/if}</div></div>

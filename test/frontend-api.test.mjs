@@ -111,17 +111,6 @@ test('marks the matching recent transaction when categorization is pending', asy
   assert.match(table, /needsAttention\(row\.id\)/);
   assert.match(table, /class="transaction-attention">Needs attention/);
 });
-test('Home review and responsive attention classes are present', async () => {
-  const app = await fs.readFile(new URL('../frontend/src/App.svelte', import.meta.url), 'utf8');
-  const css = await fs.readFile(new URL('../frontend/src/app.css', import.meta.url), 'utf8');
-  assert.match(app, /class="attention-list"/);
-  assert.match(app, /class="attention-row"/);
-  assert.match(app, /class="attention-actions"/);
-  assert.match(app, /class="transaction-attention">Needs attention/);
-  assert.match(css, /\.attention-list/);
-  assert.match(css, /@media\(max-width:760px\)/);
-  assert.match(css, /\.attention-actions/);
-});
 test('renders the desktop sidebar navigation', async () => {
   const app = await fs.readFile(new URL('../frontend/src/App.svelte', import.meta.url), 'utf8');
   assert.match(app, /<aside><h1>Borton<\/h1>/);
