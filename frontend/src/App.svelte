@@ -95,8 +95,14 @@
   async function loadHomeReviews(offset = 0, { append = false, limit = HOME_REVIEW_PAGE_SIZE } = {}) {
     homeReviewsLoading = true; homeReviewError = '';
     try {
-      const page = await request(`/api/reviews?status=open&offset=${offset}&limit=${limit}&paged=true`, { csrf });
-      if (!Array.isArray(page?.rows) || !Number.isSafeInteger(page.total) || page.total < 0) throw new Error('The review queue returned an invalid page.');
+      let page;
+      while (true) {
+        const pageOffset = offset;
+        page = await request(`/api/reviews?status=open&offset=${pageOffset}&limit=${limit}&paged=true`, { csrf });
+        if (!Array.isArray(page?.rows) || !Number.isSafeInteger(page.total) || page.total < 0) throw new Error('The review queue returned an invalid page.');
+        if (append && homeReviews.length !== pageOffset) { offset = homeReviews.length; continue; }
+        break;
+      }
       const rows = page.rows.map(normalizeHomeReview);
       homeReviews = append ? [...homeReviews, ...rows.filter((row) => !homeReviews.some((current) => current.id === row.id))] : rows;
       homeReviewTotal = page.total;
