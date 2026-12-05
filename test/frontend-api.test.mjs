@@ -90,6 +90,15 @@ test('opens a single scanned receipt in the item split editor after saving', asy
   assert.match(app, /splitItems = row\.receiptItems\.map/);
 });
 
+test('keeps mobile transaction amounts and actions on one line', async () => {
+  const css = await fs.readFile(new URL('../frontend/src/app.css', import.meta.url), 'utf8');
+  assert.match(css, /\.transactions \.amount \.cell-edit\{[^}]*white-space:nowrap/);
+  assert.match(css, /\.transactions \.row-actions\{[^}]*white-space:nowrap/);
+  assert.match(css, /\.transactions thead\{display:none/);
+  assert.match(css, /\.transactions tbody>tr\[id\^="transaction-"\]:not\(\.editing\)\{display:grid/);
+  assert.match(css, /tbody>tr\[id\^="transaction-"\]:not\(\.editing\)>td:nth-child\(3\),\.transactions tbody>tr\[id\^="transaction-"\]:not\(\.editing\)>td:nth-child\(4\),\.transactions tbody>tr\[id\^="transaction-"\]:not\(\.editing\)>td:nth-child\(5\)\{display:none!important/);
+});
+
 test('opens a saved expense in its dedicated detail page', async () => {
   const app = await fs.readFile(new URL('../frontend/src/App.svelte', import.meta.url), 'utf8');
   assert.match(app, /function viewSavedTransaction\(\)[\s\S]*show\('transaction', \{ transactionId: editNotice\.transactionId \}\)/);
