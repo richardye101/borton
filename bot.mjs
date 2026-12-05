@@ -14,6 +14,7 @@ import { createRetryQueue, guardActualWrites, RetryableError, QueueStorageError,
 import { findLikelyDuplicates, isValidExpenseDate, normalizeReceipts, withPayeeNames } from './receipt-utils.mjs';
 import { createReceiptExtractor, RECEIPT_SCHEMA } from './receipt-extractor.mjs';
 import { withActualLock } from './actual-lock.mjs';
+import { createAiGateway } from './ai-gateway.mjs';
 
 const messageContext = new AsyncLocalStorage();
 const currentMessage = () => messageContext.getStore();
@@ -80,9 +81,7 @@ function initAgent({ readOnly = false, planOnly = false } = {}) {
   } });
   if (!readOnly && !planOnly) agentTools = tools;
   return createAgent({ tools,
-    generate: GROQ_KEY
-      ? createGroqGenerate({ apiKey: GROQ_KEY, model: process.env.GROQ_MODEL || cfg.groq?.model || 'openai/gpt-oss-20b' })
-      : createGeminiGenerate({ apiKey: GEMINI_KEY, models: [...GEMINI_MODELS] }),
+    generate: (request) => agentGateway.run('text', request),
     statePath: readOnly || planOnly ? null : path.resolve(__dir, cfg.actual.dataDir, 'agent-state.json'),
     allowedChatId: cfg.telegram.allowedChatId, readOnly, planOnly,
     allowedChatIds: cfg.agent?.relayEnabled === true ? [cfg.telegram.relayChannelId] : [],
@@ -450,6 +449,13 @@ const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
 // Fall back to lighter, less-contended models (lite variants rarely 503) rather than other popular flash models.
 const GEMINI_MODELS = [cfg.gemini.model, ...(cfg.gemini.fallbackModels || ['gemini-2.0-flash-lite', 'gemini-flash-lite-latest', 'gemini-2.0-flash'])]
   .filter((m, i, a) => m && a.indexOf(m) === i);
+const agentGateway = createAiGateway({
+  routes: { text: cfg.ai?.routes?.text || [...(GROQ_KEY ? [{ provider: 'groq', model: process.env.GROQ_MODEL || cfg.groq?.model || 'openai/gpt-oss-20b' }] : []), ...GEMINI_MODELS.map((model) => ({ provider: 'gemini', model }))] },
+  providers: {
+    groq: { text: (request, model) => createGroqGenerate({ apiKey: GROQ_KEY, model })(request) },
+    gemini: { text: (request, model) => createGeminiGenerate({ apiKey: GEMINI_KEY, models: [model] })(request) },
+  },
+});
 const GEMINI_TIMEOUT_MS = 60_000;
 async function geminiGenerate(parts, schema) {
   const body = { contents: [{ parts }], generationConfig: { responseMimeType: 'application/json', responseSchema: schema } };
