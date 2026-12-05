@@ -51,6 +51,16 @@ test('returns newest non-transfer transactions and finds likely duplicates', asy
   assert.equal(invalid.rows[0].status, 'invalid');
 });
 
+test('searches ledger fields and scoped query terms together', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'borton-actual-web-'));
+  const api = fakeActual([{ id: 'metro', account: 'a1', date: '2026-10-24', amount: -2000, payee: 'p2', category: 'c2', notes: 'monthly pass' }]);
+  api.getPayees = async () => [{ id: 'p1', name: 'Corner Store' }, { id: 'p2', name: 'Metrolinx Go Transit' }];
+  api.getCategories = async () => [{ id: 'c1', name: 'Groceries', hidden: false }, { id: 'c2', name: 'Transit', hidden: false }];
+  const web = createActualWeb({ api, dataDir: dir, now: () => Date.parse('2026-10-24T12:00:00Z') });
+  assert.deepEqual((await web.findTransactions({ query: 'metro account:visa category:transit amount:>10 after:2026-10-01' })).map((row) => row.id), ['metro']);
+  assert.deepEqual((await web.findTransactions({ query: 'metro before:2026-10-24' })).map((row) => row.id), []);
+});
+
 test('imports Plaid rows idempotently and only changes unreconciled amount details', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'borton-actual-web-'));
   const api = fakeActual([{ id: 'plaid-old', account: 'a1', date: '2026-11-05', amount: -100, payee: 'p1', category: 'c1', notes: 'kept', imported_id: 'plaid-1', reconciled: false }]);

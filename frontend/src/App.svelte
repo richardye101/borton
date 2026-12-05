@@ -92,7 +92,7 @@
   let noticeTimer = null;
   let routeTransactionId = '';
   let highlightedTransactionId = '';
-  let tableFilters = { date: '', merchant: '', account: '', category: '', amount: '' };
+  let searchTimer = null;
   let tableSort = { key: 'date', direction: 'desc' };
   let splittingId = null;
   let splitPerson = '';
@@ -178,6 +178,7 @@
       document.documentElement.style.removeProperty('--borton-viewport-top');
       document.body.classList.remove('chat-open');
       if (receiptRetryTimer) clearTimeout(receiptRetryTimer);
+      clearTimeout(searchTimer);
       if (pendingReceiptPreview.startsWith('blob:')) URL.revokeObjectURL(pendingReceiptPreview);
     };
   });
@@ -434,8 +435,14 @@
     localStorage.setItem('borton-hide-amounts', hideAmounts ? '1' : '0');
   }
 
+  function queueSearch() {
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(() => { void searchTransactions(); }, 220);
+  }
   async function searchTransactions() {
-    transactions = await request(`/api/transactions?query=${encodeURIComponent(search)}`, { csrf });
+    const query = search.trim();
+    if (!query) { const data = await request('/api/bootstrap', { csrf }); boot = data; transactions = data.transactions; return; }
+    transactions = await request(`/api/transactions?query=${encodeURIComponent(query)}&limit=500`, { csrf });
   }
   function canGroupPurchase(row) {
     return row.isExpense && !row.debt && !row.sharedDebt && !row.splitTransactionIds?.length && !row.purchaseGroup;
@@ -510,10 +517,7 @@
   function sortIndicator(key) { return tableSort.key === key ? tableSort.direction === 'asc' ? '↑' : '↓' : ''; }
 
   function filteredRows(rows) {
-    const matches = (value, filter) => String(value || '').toLowerCase().includes(filter.trim().toLowerCase());
-    const amountMatches = (cents, filter) => !filter.trim() || (Math.abs(cents || 0) / 100).toFixed(2).includes(filter.replace(/[^0-9.]/g, ''));
-    const rowsMatching = rows.filter((row) => matches(row.date, tableFilters.date) && matches(row.merchant, tableFilters.merchant) && matches(row.account, tableFilters.account) && matches(row.category, tableFilters.category) && amountMatches(row.amountCents, tableFilters.amount));
-    return [...rowsMatching].sort((left, right) => {
+    return [...rows].sort((left, right) => {
       const values = tableSort.key === 'amount' ? [left.amountCents || 0, right.amountCents || 0] : [String(left[tableSort.key] || '').toLowerCase(), String(right[tableSort.key] || '').toLowerCase()];
       const order = values[0] < values[1] ? -1 : values[0] > values[1] ? 1 : 0;
       return tableSort.direction === 'asc' ? order : -order;
@@ -708,15 +712,21 @@
     try { await submitRows(batch); } catch (error) { quickError = error.message; }
   }
 
-  function scheduleReceiptRetry(image) {
-    const delay = Math.min(60_000 * (2 ** Math.min(receiptRetries, 2)), 5 * 60_000);
-    receiptRetries += 1;
-    receiptRetryAt = new Date(Date.now() + delay);
-    if (receiptRetryTimer) clearTimeout(receiptRetryTimer);
-    receiptRetryTimer = setTimeout(() => {
-      receiptRetryTimer = null;
-      if (pendingReceipt === image) void processReceipt(image);
-    }, delay);
+  async function watchReceipt(jobId) {
+    for (;;) {
+      const job = await request(`/api/ai/jobs/${jobId}`);
+      if (job.status === 'complete') {
+        batch = hydrate(job.result.rows);
+        showNotice({ text: 'Receipt is ready to review.' }, 5000);
+        await show('add');
+        return;
+      }
+      if (job.status === 'failed') {
+        showNotice({ text: 'Receipt scan could not finish. Upload it again to retry.' }, 7000);
+        return;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 1_000));
+    }
   }
 
   async function processReceipt(image) {
@@ -726,18 +736,12 @@
     try {
       const form = new FormData(); form.append('image', image);
       const queued = await request('/api/extract', { csrf, method: 'POST', form });
-      for (;;) {
-        const data = await request(`/api/ai/jobs/${queued.id}`);
-        if (data.status === 'complete') { batch = hydrate(data.result.rows); break; }
-        if (data.status === 'failed') throw Error(data.lastError || 'Receipt scanning failed.');
-        await new Promise((resolve) => setTimeout(resolve, 1_000));
-      }
       if (image === pendingReceipt) clearPendingReceipt();
-      chatOpen = false; show('add');
-    } catch (error) {
-      if (image === pendingReceipt && /receipt scanning is busy|gemini http 429/i.test(error.message)) scheduleReceiptRetry(image);
-      else quickError = error.message;
-    } finally { receiptLoading = false; }
+      chatOpen = false;
+      showNotice({ text: 'Receipt queued for scanning.' }, 5000);
+      void watchReceipt(queued.id);
+    } catch (error) { quickError = error.message; }
+    finally { receiptLoading = false; }
   }
 
   async function extractReceipt(event) { await processReceipt(event.currentTarget.elements.image.files[0]); }
@@ -938,7 +942,7 @@
         {/if}
         <section class="card"><div class="toolbar page-toolbar"><h2>Recent expenses</h2><div class="toolbar-actions"><button class="icon-button" class:pressed={hideAmounts} on:click={toggleAmounts} aria-label={hideAmounts ? 'Show amounts' : 'Hide amounts'} title={hideAmounts ? 'Show amounts' : 'Hide amounts'}>{@html hideAmounts ? '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 3 18 18M10.6 10.6a2 2 0 0 0 2.8 2.8M9.9 5.1A10.8 10.8 0 0 1 12 4c5.2 0 8.8 5.1 9.8 8-0.4 1.1-1.2 2.6-2.5 4M6.2 6.2C4.2 7.8 2.8 10.2 2.2 12c1 2.9 4.6 8 9.8 8 1.3 0 2.5-.3 3.6-.8"/></svg>' : '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.2 12C3.2 9.1 6.8 4 12 4s8.8 5.1 9.8 8c-1 2.9-4.6 8-9.8 8S3.2 14.9 2.2 12Z"/><circle cx="12" cy="12" r="3"/></svg>' }</button><button class="icon-button" on:click={loadBoot} aria-label="Refresh recent expenses" title={`Updated ${new Date(boot.syncedAt).toLocaleString()}`}>↻</button>{#if recentUpdatedAt}<small class="updated">Updated {recentUpdatedAt.toLocaleString()}</small>{/if}</div></div>
           <section class="quick-add"><form on:submit|preventDefault={addQuickExpense}><div class="quick-add-heading"><h3>Quick add</h3><button>Add expense</button></div><div class="quick-fields"><label>Merchant<input bind:value={quick.merchant} placeholder="Merchant" required></label><label>Amount<input bind:value={quick.amount} placeholder="Amount" inputmode="decimal" required></label><label>Date<input bind:value={quick.date} type="date" required></label><Picker label="Paid from" items={accounts} bind:value={quick.account} placeholder="Search accounts" required /><Picker label="Category" items={categories} bind:value={quick.category} placeholder="Search categories" required /></div><label class="quick-note notes-field">Notes<textarea bind:value={quick.note} rows="2" placeholder="What was this for?"></textarea><DictationButton bind:value={quick.note} {csrf} /></label>{#if quickError}<output class="error">{quickError}</output>{/if}</form></section>
-          <div class="toolbar search-bar"><input bind:value={search} placeholder="Search merchant or notes"><button on:click={searchTransactions}>Search</button></div>
+          <div class="toolbar search-bar"><input bind:value={search} on:input={queueSearch} placeholder="Search transactions or use account:, category:, after:, before:, amount:" aria-label="Search transactions">{#if search}<button class="secondary" on:click={() => { search = ''; void searchTransactions(); }}>Clear</button>{/if}<output class="muted">{transactions.length} results</output></div>
           {#if purchaseGroupSelection.length}
             <form class="purchase-group-form" aria-labelledby="purchase-group-title" on:submit|preventDefault={groupSelectedPurchases}>
               <h3 id="purchase-group-title">Group Selected Expenses ({purchaseGroupSelection.length})</h3>
@@ -979,15 +983,6 @@
                 <th>Notes</th>
                 <th class="amount"><button class="column-sort" on:click={() => toggleSort('amount')}>Amount {sortIndicator('amount')}</button></th>
                 <th class="row-actions"><span class="sr-only">Save or cancel</span></th>
-              </tr>
-              <tr class="column-filters">
-                <th><input bind:value={tableFilters.date} aria-label="Filter date" placeholder="Filter"></th>
-                <th><input bind:value={tableFilters.merchant} aria-label="Filter merchant" placeholder="Filter"></th>
-                <th><input bind:value={tableFilters.account} aria-label="Filter account" placeholder="Filter"></th>
-                <th><input bind:value={tableFilters.category} aria-label="Filter category" placeholder="Filter"></th>
-                <th></th>
-                <th><input bind:value={tableFilters.amount} aria-label="Filter amount" placeholder="Filter"></th>
-                <th></th>
               </tr>
             </thead>
             <tbody>

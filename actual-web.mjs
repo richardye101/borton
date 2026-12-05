@@ -8,6 +8,29 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const JOURNAL_TTL = DAY_MS;
 const unique = (rows) => [...new Map(rows.map((row) => [row.id, row])).values()];
 const isExternalImport = (id) => typeof id === 'string' && id && !/^(?:borton-(?:web|split|receipt)-|bot-|agent-)/i.test(id);
+const matchesQuery = (row, query) => {
+  const terms = String(query || '').trim().match(/\S+/g) || [];
+  const all = `${row.merchant} ${row.account} ${row.category} ${row.note}`.toLowerCase();
+  return terms.every((term) => {
+    const match = term.match(/^([a-z]+):(.*)$/i);
+    if (!match) return all.includes(term.toLowerCase());
+    const [, key, raw] = match; const value = raw.toLowerCase();
+    if (!value) return all.includes(term.toLowerCase());
+    if (key === 'merchant') return row.merchant.toLowerCase().includes(value);
+    if (key === 'account') return row.account.toLowerCase().includes(value);
+    if (key === 'category') return row.category.toLowerCase().includes(value);
+    if (key === 'note') return row.note.toLowerCase().includes(value);
+    if (key === 'after' && /^\d{4}-\d{2}-\d{2}$/.test(value)) return row.date > value;
+    if (key === 'before' && /^\d{4}-\d{2}-\d{2}$/.test(value)) return row.date < value;
+    if (key === 'amount') {
+      const amount = value.match(/^(>=|<=|>|<|=)?(\d+(?:\.\d{1,2})?)$/);
+      if (!amount) return all.includes(term.toLowerCase());
+      const cents = Math.round(Number(amount[2]) * 100);
+      return amount[1] === '>' ? row.amountCents > cents : amount[1] === '>=' ? row.amountCents >= cents : amount[1] === '<' ? row.amountCents < cents : amount[1] === '<=' ? row.amountCents <= cents : row.amountCents === cents;
+    }
+    return all.includes(term.toLowerCase());
+  });
+};
 const operationKey = (kind, id) => `actual:${kind}:${id}`;
 const validOperationId = (id) => {
   if (id == null) return randomUUID();
@@ -176,7 +199,7 @@ export function createActualWeb({ api, dataDir, lockPath = path.join(dataDir, 'a
     const filtered = normalized.filter((row) => !linkedDebtIds.has(row.id))
       .filter((row) => !transactionId || row.id === transactionId)
       .filter((row) => !categoryId || (categoryId === '__uncategorized__' ? !row.categoryId : row.categoryId === categoryId))
-      .filter((row) => !query || `${row.merchant} ${row.note}`.toLowerCase().includes(String(query).toLowerCase()))
+      .filter((row) => matchesQuery(row, query))
       .sort((a, b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id));
     const startAt = Math.max(Number(offset) || 0, 0);
     const requestedLimit = Number(limit);
