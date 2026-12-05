@@ -40,6 +40,7 @@ test('loads an account detail page with its recent activity', async () => {
   assert.match(app, /\/api\/transactions\?accountId=/);
   assert.match(app, /class="account-detail"/);
   assert.match(app, /class:negative=\{row\.isExpense\}/);
+  assert.match(app, /class="account-activity-row"[\s\S]*show\('transaction', \{ transactionId: row\.id \}\)/);
 });
 
 test('routes Reviews as a first-class page', () => {
