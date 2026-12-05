@@ -94,6 +94,9 @@
   let routeTransactionId = '';
   let highlightedTransactionId = '';
   let searchTimer = null;
+  let transactionDetail = null;
+  let transactionDetailError = '';
+  let tableFilters = { date: '', merchant: '', account: '', category: '', amount: '' };
   let tableSort = { key: 'date', direction: 'desc' };
   let splittingId = null;
   let splitPerson = '';
@@ -266,6 +269,7 @@
     highlightedTransactionId = '';
     if (!signedIn) return;
     if (next === 'home') { if (transactionId) await openTransaction(transactionId); await loadHomeReviews(); }
+    if (next === 'transaction') await loadTransactionDetail(transactionId);
     if (next === 'summary') await loadSummary();
     if (next === 'shared') await loadShared();
     if (next === 'connections') await loadPlaid();
@@ -278,6 +282,17 @@
     highlightedTransactionId = transactionId;
     await tick();
     document.getElementById(`transaction-${transactionId}`)?.scrollIntoView({ block: 'center' });
+  }
+
+  async function loadTransactionDetail(transactionId) {
+    transactionDetail = null;
+    transactionDetailError = '';
+    try {
+      transactionDetail = (await request(`/api/transactions?transactionId=${encodeURIComponent(transactionId)}`, { csrf }))[0] || null;
+      if (!transactionDetail) transactionDetailError = 'This transaction is no longer available.';
+    } catch (error) {
+      transactionDetailError = error.message || 'Could not load this transaction.';
+    }
   }
 
   async function loadShared() {
@@ -1098,6 +1113,33 @@
               {/each}
             </tbody>
           </table>
+        </section>
+      {:else if view === 'transaction'}
+        <section class="transaction-detail">
+          <button class="back-title" on:click={() => show('home')} aria-label="Back to transactions">← <span>Transactions</span></button>
+          {#if transactionDetail}
+            <div class="transaction-detail-heading">
+              <div><span class="eyebrow">Expense · {transactionDetail.category || 'Uncategorized'}</span><h2>{transactionDetail.merchant}</h2><p class="muted">{transactionDetail.date} · {transactionDetail.account}</p></div>
+              <strong>{money(Math.abs(transactionDetail.amountCents))}</strong>
+            </div>
+            <dl class="transaction-detail-facts">
+              <div><dt>Paid from</dt><dd>{transactionDetail.account}</dd></div>
+              <div><dt>Category</dt><dd>{transactionDetail.category || 'Uncategorized'}</dd></div>
+              <div><dt>Note</dt><dd>{transactionDetail.note || 'No note'}</dd></div>
+            </dl>
+            {#if transactionDetail.splitDetails?.length}
+              <section class="transaction-detail-split">
+                <h3>Shared split</h3>
+                <p class="muted">Each share remains connected to this expense.</p>
+                <ol>{#each transactionDetail.splitDetails as share}<li><span>{share.person}</span><strong>{money(Math.abs(share.amountCents))}</strong></li>{/each}</ol>
+              </section>
+            {/if}
+            <button on:click={() => { editTransaction(transactionDetail); show('home', { transactionId: transactionDetail.id }); }}>Edit expense</button>
+          {:else if transactionDetailError}
+            <output class="error">{transactionDetailError}</output>
+          {:else}
+            <p class="muted">Loading transaction…</p>
+          {/if}
         </section>
       {:else if view === 'summary'}
         <section class="card"><div class="toolbar page-toolbar">{#if summaryDetail}<button class="back-title" on:click={() => { summaryDetail = null; summaryDetailFilters = null; }} aria-label="Back to summary">← <span>Summary</span></button>{:else}<h2>Summary</h2>{/if}<div class="toolbar-actions"><button class="icon-button" class:pressed={hideAmounts} on:click={toggleAmounts} aria-label={hideAmounts ? 'Show amounts' : 'Hide amounts'} title={hideAmounts ? 'Show amounts' : 'Hide amounts'}>{@html hideAmounts ? '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 3 18 18M10.6 10.6a2 2 0 0 0 2.8 2.8M9.9 5.1A10.8 10.8 0 0 1 12 4c5.2 0 8.8 5.1 9.8 8-0.4 1.1-1.2 2.6-2.5 4M6.2 6.2C4.2 7.8 2.8 10.2 2.2 12c1 2.9 4.6 8 9.8 8 1.3 0 2.5-.3 3.6-.8"/></svg>' : '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.2 12C3.2 9.1 6.8 4 12 4s8.8 5.1 9.8 8c-1 2.9-4.6 8-9.8 8S3.2 14.9 2.2 12Z"/><circle cx="12" cy="12" r="3"/></svg>' }</button><button class="icon-button" on:click={() => loadSummary(true)} aria-label="Refresh summary" title={summaryUpdatedAt ? `Updated ${summaryUpdatedAt.toLocaleString()}` : 'Refresh summary'}>↻</button>{#if summaryUpdatedAt}<small class="updated">Updated {summaryUpdatedAt.toLocaleString()}</small>{/if}</div></div>
