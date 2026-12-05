@@ -6,6 +6,7 @@ export function createWebApplication({ actual, extractor, transcriber, cardmap =
   if (!actual || !extractor) throw new Error('actual and extractor are required.');
   return {
     bootstrap: () => actual.bootstrap(),
+    accounts: () => actual.accounts(),
     transactions: (query) => actual.findTransactions(query),
     editTransaction: (payload) => actual.editTransaction(payload),
     splitTransaction: (payload) => actual.splitTransaction(payload),

@@ -51,6 +51,18 @@ test('returns newest non-transfer transactions and finds likely duplicates', asy
   assert.equal(invalid.rows[0].status, 'invalid');
 });
 
+test('lists open accounts with their current Actual balances', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'borton-actual-web-'));
+  const web = createActualWeb({ api: fakeActual(), dataDir: dir, now: () => Date.parse('2026-10-24T12:00:00Z') });
+
+  assert.deepEqual(await web.accounts(), {
+    accounts: [
+      { id: 'a1', name: 'Visa', owner: null, onBudget: true, balanceCents: -1934 },
+      { id: 'a3', name: 'Tias Mastercard', owner: 'Tia', onBudget: false, balanceCents: 0 },
+    ],
+  });
+});
+
 test('imports Plaid rows idempotently and only changes unreconciled amount details', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'borton-actual-web-'));
   const api = fakeActual([{ id: 'plaid-old', account: 'a1', date: '2026-11-05', amount: -100, payee: 'p1', category: 'c1', notes: 'kept', imported_id: 'plaid-1', reconciled: false }]);

@@ -20,6 +20,15 @@ test('routes Connections as a first-class page', () => {
   assert.equal(pathForRoute('connections'), '/connections');
 });
 
+test('routes Accounts as a first-class page with live balance data', async () => {
+  assert.deepEqual(routeFromPath('/accounts'), { view: 'accounts', transactionId: '' });
+  assert.equal(pathForRoute('accounts'), '/accounts');
+  const app = await fs.readFile(new URL('../frontend/src/App.svelte', import.meta.url), 'utf8');
+  assert.match(app, /function loadAccounts\(\)/);
+  assert.match(app, /\/api\/accounts/);
+  assert.match(app, /class="accounts-page"/);
+});
+
 test('routes Reviews as a first-class page', () => {
   assert.deepEqual(routeFromPath('/reviews'), { view: 'reviews', transactionId: '' });
   assert.equal(pathForRoute('reviews'), '/reviews');
@@ -116,6 +125,7 @@ test('lets the completed Reviews view audit and display verified historical impo
 test('renders the desktop sidebar navigation', async () => {
   const app = await fs.readFile(new URL('../frontend/src/App.svelte', import.meta.url), 'utf8');
   assert.match(app, /<aside class="workspace-nav"><h1>Borton<\/h1>/);
+  assert.match(app, /pathForRoute\('accounts'\)/);
   assert.match(app, /class:active=\{view === 'reviews'\}/);
   assert.match(app, /<span>Add expense<\/span>/);
 });

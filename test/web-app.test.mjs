@@ -19,6 +19,13 @@ test('passes recorded audio to its configured transcriber', async () => {
   assert.deepEqual(await app.transcribe({ buffer: Buffer.from('note'), mime: 'audio/webm' }), { text: 'audio/webm:note' });
 });
 
+test('exposes the current account balances without folding them into bootstrap', async () => {
+  const actual = { async accounts() { return { accounts: [{ id: 'cash', balanceCents: 41262 }] }; } };
+  const app = createWebApplication({ actual, extractor: {} });
+
+  assert.deepEqual(await app.accounts(), { accounts: [{ id: 'cash', balanceCents: 41262 }] });
+});
+
 test('passes the visible screen context to Borton', async () => {
   const received = [];
   const app = createWebApplication({ actual: {}, extractor: {}, assistant: { async message(payload) { received.push(payload); return { text: 'Ready' }; } } });
