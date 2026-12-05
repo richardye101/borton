@@ -781,7 +781,26 @@
     if (checked.rows.some((row) => row.status !== 'ready')) { batch = hydrate(checked.rows); show('add'); return false; }
     const result = await request('/api/batches/submit', { csrf, method: 'POST', body: { requestId: crypto.randomUUID(), rows: checked.rows } });
     if (result.status !== 'complete') throw Error(result.error || result.status);
-    summaryCache.clear(); batch = []; quick = { merchant: '', amount: '', date: today(), account: '', category: '', note: '' }; await loadBoot(); return true;
+    const receiptRow = rows.length === 1 ? rows[0] : null;
+    summaryCache.clear(); batch = []; quick = { merchant: '', amount: '', date: today(), account: '', category: '', note: '' };
+    await loadBoot({ refreshView: false });
+    if (receiptRow?.receiptItems?.length) await startReceiptItemSplit(receiptRow, result);
+    else await show('home');
+    return true;
+  }
+
+  async function startReceiptItemSplit(row, result) {
+    const saved = result.rows?.find((candidate) => candidate.clientId === row.clientId);
+    const transaction = saved?.transactionId && boot?.transactions?.find((candidate) => candidate.id === saved.transactionId);
+    if (!transaction) { await show('home'); return; }
+    await show('home');
+    await editTransaction(transaction);
+    startSplit();
+    splitItems = row.receiptItems.map((item) => ({
+      label: item.label,
+      amount: (item.amountCents / 100).toFixed(2),
+      shares: [{ person: '', amount: '' }],
+    }));
   }
 
   async function addQuickExpense() {

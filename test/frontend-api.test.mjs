@@ -83,6 +83,13 @@ test('offers item-level allocation fields when creating a shared expense', async
   assert.match(app, /const items = splitItems\.length \? itemSplitPayload\(\) : null/);
 });
 
+test('opens a single scanned receipt in the item split editor after saving', async () => {
+  const app = await fs.readFile(new URL('../frontend/src/App.svelte', import.meta.url), 'utf8');
+  assert.match(app, /function startReceiptItemSplit\(row, result\)/);
+  assert.match(app, /row\.receiptItems/);
+  assert.match(app, /splitItems = row\.receiptItems\.map/);
+});
+
 test('opens a saved expense in its dedicated detail page', async () => {
   const app = await fs.readFile(new URL('../frontend/src/App.svelte', import.meta.url), 'utf8');
   assert.match(app, /function viewSavedTransaction\(\)[\s\S]*show\('transaction', \{ transactionId: editNotice\.transactionId \}\)/);

@@ -15,7 +15,7 @@ const RECEIPT_ITEM_SCHEMA = {
     currency: { type: 'STRING' },
     tax: { type: 'NUMBER' },
     card_last4: { type: 'STRING', description: 'Last 4 digits of the card if printed (e.g. from "VISA ****1234"), else empty string' },
-    line_items: { type: 'ARRAY', items: { type: 'STRING' }, description: 'Short list of items purchased' },
+    line_items: { type: 'ARRAY', items: { type: 'OBJECT', properties: { name: { type: 'STRING', description: 'Short item name' }, total: { type: 'NUMBER', description: 'Final price for this receipt line, including quantity' } }, required: ['name', 'total'] }, description: 'Purchased items with their final line prices. Exclude subtotals, tax, tips, and discounts.' },
   },
   required: ['merchant', 'total'],
 };
@@ -40,7 +40,7 @@ export function createReceiptExtractor({ generate, maxBytes = 10 * 1024 * 1024 }
       if (!Buffer.isBuffer(buffer) || !buffer.length) throw new Error('Receipt image is empty.');
       if (buffer.length > maxBytes) throw new Error('Receipt image exceeds the 10 MB limit.');
       return generate([
-        { text: 'Extract every separate purchase receipt visible in this image into the receipts array. A receipt is a distinct proof of purchase, not a duplicate copy, coupon, subtotal, or line item. Use the printed grand total for total. List each purchased item in line_items using short names (condense long descriptions, drop prices/quantities). If a card last-4 is not printed, return an empty string for card_last4. Return one array entry for an ordinary single receipt.' },
+        { text: 'Extract every separate purchase receipt visible in this image into the receipts array. A receipt is a distinct proof of purchase, not a duplicate copy, coupon, subtotal, or line item. Use the printed grand total for total. For each line_items entry, provide a short item name and its final printed line price, including quantity. Exclude subtotal, tax, tip, discounts, and coupons from line_items. If a card last-4 is not printed, return an empty string for card_last4. Return one array entry for an ordinary single receipt.' },
         { inlineData: { mimeType: mime, data: buffer.toString('base64') } },
       ], RECEIPT_SCHEMA);
     },
