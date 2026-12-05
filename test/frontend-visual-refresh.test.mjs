@@ -15,4 +15,6 @@ test('uses the refreshed application shell and visual tokens', async () => {
   assert.match(css, /\.quick-add\{/);
   assert.match(css, /\.summary-total::before\{/);
   assert.match(css, /\.shared-person header strong\{/);
+  assert.match(css, /\.transactions \.column-filters\{/);
+  assert.match(css, /\.quick-add \.notes-field\{/);
 });
