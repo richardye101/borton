@@ -92,6 +92,8 @@
   let noticeTimer = null;
   let routeTransactionId = '';
   let highlightedTransactionId = '';
+  let transactionDetail = null;
+  let transactionDetailError = '';
   let tableFilters = { date: '', merchant: '', account: '', category: '', amount: '' };
   let tableSort = { key: 'date', direction: 'desc' };
   let splittingId = null;
@@ -264,6 +266,7 @@
     highlightedTransactionId = '';
     if (!signedIn) return;
     if (next === 'home') { if (transactionId) await openTransaction(transactionId); await loadHomeReviews(); }
+    if (next === 'transaction') await loadTransactionDetail(transactionId);
     if (next === 'summary') await loadSummary();
     if (next === 'shared') await loadShared();
     if (next === 'connections') await loadPlaid();
@@ -276,6 +279,17 @@
     highlightedTransactionId = transactionId;
     await tick();
     document.getElementById(`transaction-${transactionId}`)?.scrollIntoView({ block: 'center' });
+  }
+
+  async function loadTransactionDetail(transactionId) {
+    transactionDetail = null;
+    transactionDetailError = '';
+    try {
+      transactionDetail = (await request(`/api/transactions?transactionId=${encodeURIComponent(transactionId)}`, { csrf }))[0] || null;
+      if (!transactionDetail) transactionDetailError = 'This transaction is no longer available.';
+    } catch (error) {
+      transactionDetailError = error.message || 'Could not load this transaction.';
+    }
   }
 
   async function loadShared() {
@@ -632,7 +646,7 @@
 
   function viewSavedTransaction() {
     if (!editNotice?.transactionId) return;
-    show('home', { transactionId: editNotice.transactionId });
+    show('transaction', { transactionId: editNotice.transactionId });
     editNotice = null;
   }
 
@@ -868,8 +882,8 @@
     <section class="card login"><h1>Borton</h1><form on:submit|preventDefault={signIn}><input bind:value={loginPassword} type="password" placeholder="Password" required><button>Sign in</button>{#if loginError}<output class="error">{loginError}</output>{/if}</form></section>
   </main>
 {:else}
-  <main class="shell">
-    <aside><h1>Borton</h1><small>Synced {new Date(boot.syncedAt).toLocaleTimeString()}</small><nav aria-label="Main navigation"><span class="nav-heading">View</span><a href={pathForRoute('home')} class:active={view === 'home'} aria-current={view === 'home' ? 'page' : undefined} on:click={(event) => navigate(event, 'home')}>Home</a><a href={pathForRoute('summary')} class:active={view === 'summary'} aria-current={view === 'summary' ? 'page' : undefined} on:click={(event) => navigate(event, 'summary')}>Summary</a><a href={pathForRoute('shared')} class:active={view === 'shared'} aria-current={view === 'shared' ? 'page' : undefined} on:click={(event) => navigate(event, 'shared')}>Shared</a><a href={pathForRoute('reviews')} class:active={view === 'reviews'} aria-current={view === 'reviews' ? 'page' : undefined} on:click={(event) => navigate(event, 'reviews')}>Reviews</a><a href={pathForRoute('connections')} class:active={view === 'connections'} aria-current={view === 'connections' ? 'page' : undefined} on:click={(event) => navigate(event, 'connections')}>Connections</a><span class="nav-heading">Actions</span><button class="nav-action" class:active={view === 'add'} on:click={addExpenseInChat}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span>Add expense</span></button><button class="nav-action" class:active={view === 'check'} on:click={() => show('check')}><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6"/><path d="m16 16 4 4"/></svg><span>Check an expense</span></button></nav></aside>
+  <main class="app-shell">
+    <aside class="workspace-nav"><h1>Borton</h1><small>Synced {new Date(boot.syncedAt).toLocaleTimeString()}</small><nav aria-label="Main navigation"><span class="nav-heading">View</span><a href={pathForRoute('home')} class:active={view === 'home'} aria-current={view === 'home' ? 'page' : undefined} on:click={(event) => navigate(event, 'home')}>Home</a><a href={pathForRoute('summary')} class:active={view === 'summary'} aria-current={view === 'summary' ? 'page' : undefined} on:click={(event) => navigate(event, 'summary')}>Summary</a><a href={pathForRoute('shared')} class:active={view === 'shared'} aria-current={view === 'shared' ? 'page' : undefined} on:click={(event) => navigate(event, 'shared')}>Shared</a><a href={pathForRoute('reviews')} class:active={view === 'reviews'} aria-current={view === 'reviews' ? 'page' : undefined} on:click={(event) => navigate(event, 'reviews')}>Reviews</a><a href={pathForRoute('connections')} class:active={view === 'connections'} aria-current={view === 'connections' ? 'page' : undefined} on:click={(event) => navigate(event, 'connections')}>Connections</a><span class="nav-heading">Actions</span><button class="nav-action" class:active={view === 'add'} on:click={addExpenseInChat}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span>Add expense</span></button><button class="nav-action" class:active={view === 'check'} on:click={() => show('check')}><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6"/><path d="m16 16 4 4"/></svg><span>Check an expense</span></button></nav></aside>
     <section class="main"><header><nav class="mobile-nav" aria-label="Main navigation"><a href={pathForRoute('home')} class:active={view === 'home'} aria-current={view === 'home' ? 'page' : undefined} on:click={(event) => navigate(event, 'home')}>Home</a><a href={pathForRoute('summary')} class:active={view === 'summary'} aria-current={view === 'summary' ? 'page' : undefined} on:click={(event) => navigate(event, 'summary')}>Summary</a><a href={pathForRoute('shared')} class:active={view === 'shared'} aria-current={view === 'shared' ? 'page' : undefined} on:click={(event) => navigate(event, 'shared')}>Shared</a><a href={pathForRoute('reviews')} class:active={view === 'reviews'} aria-current={view === 'reviews' ? 'page' : undefined} on:click={(event) => navigate(event, 'reviews')}>Reviews</a><a href={pathForRoute('connections')} class:active={view === 'connections'} aria-current={view === 'connections' ? 'page' : undefined} on:click={(event) => navigate(event, 'connections')}>Connections</a></nav><div class="header-actions"><button class="logout-button" on:click={logout}>Log out</button><button class="queue-trigger" on:click={() => openChat('queue')} aria-label="Open message activity" title="Message activity"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6h14M5 12h14M5 18h9"/></svg></button><button class="chat-trigger" on:click={() => openChat('chat')} aria-label="Open chat" title="Chat"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11.5a7.5 7.5 0 0 1-8 7.5 8.6 8.6 0 0 1-3.2-.6L4 20l1.5-4.1A7.2 7.2 0 0 1 4 11.5 7.5 7.5 0 0 1 12 4a7.5 7.5 0 0 1 8 7.5Z"/><path d="M8 12h.01M12 12h.01M16 12h.01"/></svg></button></div></header>
 
       {#if view === 'home'}
@@ -1086,6 +1100,33 @@
               {/each}
             </tbody>
           </table>
+        </section>
+      {:else if view === 'transaction'}
+        <section class="transaction-detail">
+          <button class="back-title" on:click={() => show('home')} aria-label="Back to transactions">← <span>Transactions</span></button>
+          {#if transactionDetail}
+            <div class="transaction-detail-heading">
+              <div><span class="eyebrow">Expense · {transactionDetail.category || 'Uncategorized'}</span><h2>{transactionDetail.merchant}</h2><p class="muted">{transactionDetail.date} · {transactionDetail.account}</p></div>
+              <strong>{money(Math.abs(transactionDetail.amountCents))}</strong>
+            </div>
+            <dl class="transaction-detail-facts">
+              <div><dt>Paid from</dt><dd>{transactionDetail.account}</dd></div>
+              <div><dt>Category</dt><dd>{transactionDetail.category || 'Uncategorized'}</dd></div>
+              <div><dt>Note</dt><dd>{transactionDetail.note || 'No note'}</dd></div>
+            </dl>
+            {#if transactionDetail.splitDetails?.length}
+              <section class="transaction-detail-split">
+                <h3>Shared split</h3>
+                <p class="muted">Each share remains connected to this expense.</p>
+                <ol>{#each transactionDetail.splitDetails as share}<li><span>{share.person}</span><strong>{money(Math.abs(share.amountCents))}</strong></li>{/each}</ol>
+              </section>
+            {/if}
+            <button on:click={() => { editTransaction(transactionDetail); show('home', { transactionId: transactionDetail.id }); }}>Edit expense</button>
+          {:else if transactionDetailError}
+            <output class="error">{transactionDetailError}</output>
+          {:else}
+            <p class="muted">Loading transaction…</p>
+          {/if}
         </section>
       {:else if view === 'summary'}
         <section class="card"><div class="toolbar page-toolbar">{#if summaryDetail}<button class="back-title" on:click={() => { summaryDetail = null; summaryDetailFilters = null; }} aria-label="Back to summary">← <span>Summary</span></button>{:else}<h2>Summary</h2>{/if}<div class="toolbar-actions"><button class="icon-button" class:pressed={hideAmounts} on:click={toggleAmounts} aria-label={hideAmounts ? 'Show amounts' : 'Hide amounts'} title={hideAmounts ? 'Show amounts' : 'Hide amounts'}>{@html hideAmounts ? '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 3 18 18M10.6 10.6a2 2 0 0 0 2.8 2.8M9.9 5.1A10.8 10.8 0 0 1 12 4c5.2 0 8.8 5.1 9.8 8-0.4 1.1-1.2 2.6-2.5 4M6.2 6.2C4.2 7.8 2.8 10.2 2.2 12c1 2.9 4.6 8 9.8 8 1.3 0 2.5-.3 3.6-.8"/></svg>' : '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.2 12C3.2 9.1 6.8 4 12 4s8.8 5.1 9.8 8c-1 2.9-4.6 8-9.8 8S3.2 14.9 2.2 12Z"/><circle cx="12" cy="12" r="3"/></svg>' }</button><button class="icon-button" on:click={() => loadSummary(true)} aria-label="Refresh summary" title={summaryUpdatedAt ? `Updated ${summaryUpdatedAt.toLocaleString()}` : 'Refresh summary'}>↻</button>{#if summaryUpdatedAt}<small class="updated">Updated {summaryUpdatedAt.toLocaleString()}</small>{/if}</div></div>
