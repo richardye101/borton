@@ -48,6 +48,12 @@ test('routes Reviews as a first-class page', () => {
   assert.equal(pathForRoute('reviews'), '/reviews');
 });
 
+test('gives shared balances a proportional visual comparison', async () => {
+  const app = await fs.readFile(new URL('../frontend/src/App.svelte', import.meta.url), 'utf8');
+  assert.match(app, /function sharedBalancePercent\(balanceCents\)/);
+  assert.match(app, /class="shared-balance-rail"/);
+});
+
 test('routes a transaction to its dedicated detail page', () => {
   assert.deepEqual(routeFromPath('/transactions/txn-42'), { view: 'transaction', transactionId: 'txn-42' });
   assert.equal(pathForRoute('transaction', 'txn-42'), '/transactions/txn-42');

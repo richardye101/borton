@@ -189,3 +189,4 @@ button{background:var(--borton-moss);border-radius:.55rem}.secondary{background:
 
 @media(max-width:760px){.sidebar-brand,.sidebar-account{display:none}}
 .account-activity li{border-bottom:1px solid var(--borton-line)}.account-activity-row{display:flex;width:100%;align-items:flex-start;justify-content:space-between;gap:1.25rem;padding:1rem 0;border:0;background:transparent;color:inherit;text-align:left}.account-activity-row:hover{background:#f6f8f6}.account-activity-row>div{display:grid;gap:.2rem}.account-activity-row span,.account-activity-row small{color:var(--borton-muted);font-size:.82rem}.account-activity-row>strong{white-space:nowrap}.account-activity .negative{color:#a14132}
+.shared-balance-rail{height:.36rem;margin:.05rem 0 .95rem;border-radius:999px;background:#e6eee9;overflow:hidden}.shared-balance-rail i{display:block;height:100%;border-radius:inherit;background:var(--borton-moss)}.shared-balance-rail i.negative{background:#a6513b}
