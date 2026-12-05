@@ -5,6 +5,8 @@ export function isUnmodifiedPrimaryClick(event) {
 }
 
 export function routeFromPath(pathname = '/') {
+  const accountDetail = pathname.match(/^\/accounts\/([^/]+)$/);
+  if (accountDetail) return { view: 'accounts', transactionId: '', accountId: decodeURIComponent(accountDetail[1]) };
   const transactionDetail = pathname.match(/^\/transactions\/([^/]+)$/);
   if (transactionDetail) return { view: 'transaction', transactionId: decodeURIComponent(transactionDetail[1]) };
   const transaction = pathname.match(/^\/home\/transactions\/([^/]+)$/);
@@ -13,7 +15,8 @@ export function routeFromPath(pathname = '/') {
   return { view: views.has(view) ? view : 'home', transactionId: '' };
 }
 
-export function pathForRoute(view = 'home', transactionId = '') {
+export function pathForRoute(view = 'home', transactionId = '', accountId = '') {
+  if (view === 'accounts' && accountId) return `/accounts/${encodeURIComponent(accountId)}`;
   if (view === 'transaction' && transactionId) return `/transactions/${encodeURIComponent(transactionId)}`;
   if (view === 'home' && transactionId) return `/home/transactions/${encodeURIComponent(transactionId)}`;
   return `/${views.has(view) ? view : 'home'}`;

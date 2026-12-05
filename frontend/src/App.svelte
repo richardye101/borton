@@ -93,9 +93,12 @@
   let editNotice = null;
   let noticeTimer = null;
   let routeTransactionId = '';
+  let routeAccountId = '';
   let highlightedTransactionId = '';
   let transactionDetail = null;
   let transactionDetailError = '';
+  let accountDetail = null;
+  let accountDetailError = '';
   let tableFilters = { date: '', merchant: '', account: '', category: '', amount: '' };
   let tableSort = { key: 'date', direction: 'desc' };
   let splittingId = null;
@@ -152,11 +155,13 @@
     const applyBrowserRoute = () => {
       const route = routeFromPath(window.location.pathname);
       routeTransactionId = route.transactionId;
-      void applyView(route.view, route.transactionId);
+      routeAccountId = route.accountId || '';
+      void applyView(route.view, route.transactionId, route.accountId || '');
     };
     const initialRoute = routeFromPath(window.location.pathname);
     view = initialRoute.view;
     routeTransactionId = initialRoute.transactionId;
+    routeAccountId = initialRoute.accountId || '';
     window.addEventListener('popstate', applyBrowserRoute);
     void (async () => {
       try {
@@ -248,11 +253,12 @@
     assistantJobs = [];
   }
 
-  function show(next, { transactionId = '', replace = false } = {}) {
+  function show(next, { transactionId = '', accountId = '', replace = false } = {}) {
     routeTransactionId = transactionId;
-    const path = pathForRoute(next, transactionId);
+    routeAccountId = accountId;
+    const path = pathForRoute(next, transactionId, accountId);
     window.history[replace ? 'replaceState' : 'pushState']({}, '', path);
-    return applyView(next, transactionId);
+    return applyView(next, transactionId, accountId);
   }
 
   function navigate(event, next) {
@@ -261,9 +267,10 @@
     void show(next);
   }
 
-  async function applyView(next, transactionId = '') {
+  async function applyView(next, transactionId = '', accountId = '') {
     view = next;
     routeTransactionId = transactionId;
+    routeAccountId = accountId;
     summaryDetail = null;
     highlightedTransactionId = '';
     if (!signedIn) return;
@@ -271,7 +278,7 @@
     if (next === 'transaction') await loadTransactionDetail(transactionId);
     if (next === 'summary') await loadSummary();
     if (next === 'shared') await loadShared();
-    if (next === 'accounts') await loadAccounts();
+    if (next === 'accounts') { if (accountId) await loadAccountDetail(accountId); else await loadAccounts(); }
     if (next === 'connections') await loadPlaid();
     if (next === 'reviews') await loadReviews();
   }
@@ -303,6 +310,20 @@
     accountsError = '';
     try { accountsData = await request('/api/accounts', { csrf }); }
     catch (error) { accountsError = error.message || 'Could not load accounts.'; }
+  }
+
+  async function loadAccountDetail(accountId) {
+    accountDetail = null;
+    accountDetailError = '';
+    try {
+      const [data, rows] = await Promise.all([
+        request('/api/accounts', { csrf }),
+        request(`/api/transactions?accountId=${encodeURIComponent(accountId)}&limit=50`, { csrf }),
+      ]);
+      const account = data.accounts.find((candidate) => candidate.id === accountId);
+      if (!account) { accountDetailError = 'This account is no longer available.'; return; }
+      accountDetail = { ...account, transactions: rows };
+    } catch (error) { accountDetailError = error.message || 'Could not load this account.'; }
   }
 
   async function loadPlaid() { plaidError = ''; try { plaidData = await request('/api/plaid/connections', { csrf }); } catch (error) { plaidError = error.message; } }
@@ -1143,16 +1164,30 @@
         </section>
           {:else if view === 'accounts'}
             <section class="accounts-page">
-              <header class="accounts-heading"><div><span class="eyebrow">Accounts</span><h2>Where your money is</h2><p class="muted">Current balances from Actual.</p></div><button class="secondary" on:click={loadAccounts}>Refresh</button></header>
+              {#if routeAccountId}
+                <section class="account-detail">
+                  <button class="back-title" on:click={() => show('accounts')} aria-label="Back to accounts">← <span>All accounts</span></button>
+                  {#if accountDetail}
+                    <div class="account-detail-heading"><div><span class="eyebrow">{accountDetail.onBudget ? 'On budget account' : 'Off budget account'}</span><h2>{accountDetail.name}</h2><p class="muted">{accountDetail.owner ? `${accountDetail.owner}'s account` : 'Current balance from Actual.'}</p></div><strong class:negative={accountDetail.balanceCents < 0}>{money(Math.abs(accountDetail.balanceCents))}</strong></div>
+                    <section class="account-activity"><header><div><h3>Recent account activity</h3><p class="muted">The latest transactions affecting this balance.</p></div><button class="secondary" on:click={() => loadAccountDetail(routeAccountId)}>Refresh</button></header><ol>{#each accountDetail.transactions as row (row.id)}<li><div><strong>{row.merchant || 'Adjustment'}</strong><span>{row.date} · {row.category || 'Uncategorized'}</span>{#if row.note}<small>{row.note}</small>{/if}</div><strong class:negative={row.isExpense}>{row.isExpense ? '−' : '+'}{money(row.amountCents)}</strong></li>{:else}<li class="muted">No recent activity.</li>{/each}</ol></section>
+                  {:else if accountDetailError}
+                    <output class="error">{accountDetailError}</output>
+                  {:else}
+                    <p class="muted">Loading account…</p>
+                  {/if}
+                </section>
+              {:else}
+                <header class="accounts-heading"><div><span class="eyebrow">Accounts</span><h2>Where your money is</h2><p class="muted">Current balances from Actual.</p></div><button class="secondary" on:click={loadAccounts}>Refresh</button></header>
               {#if accountsError}
                 <output class="error">{accountsError}</output>
               {:else if accountsData}
                 <div class="accounts-total"><span>Across {accountsData.accounts.length} open accounts</span><strong>{money(accountsData.accounts.reduce((total, account) => total + account.balanceCents, 0))}</strong></div>
                 <div class="accounts-ledger">{#each accountsData.accounts as account (account.id)}
-                  <article class:off-budget={!account.onBudget} class="account-balance"><div><span class="eyebrow">{account.onBudget ? 'On budget' : 'Off budget'}</span><h3>{account.name}</h3>{#if account.owner}<p class="muted">{account.owner}'s account</p>{/if}</div><div><strong class:negative={account.balanceCents < 0}>{money(Math.abs(account.balanceCents))}</strong><small>{account.balanceCents < 0 ? 'Credit balance' : 'Current balance'}</small></div></article>
+                  <button class:off-budget={!account.onBudget} class="account-balance" on:click={() => show('accounts', { accountId: account.id })}><div><span class="eyebrow">{account.onBudget ? 'On budget' : 'Off budget'}</span><h3>{account.name}</h3>{#if account.owner}<p class="muted">{account.owner}'s account</p>{/if}</div><div><strong class:negative={account.balanceCents < 0}>{money(Math.abs(account.balanceCents))}</strong><small>{account.balanceCents < 0 ? 'Credit balance' : 'Current balance'}</small></div></button>
                 {/each}</div>
               {:else}
                 <p class="muted">Loading accounts…</p>
+              {/if}
               {/if}
             </section>
           {:else if view === 'reviews'}
