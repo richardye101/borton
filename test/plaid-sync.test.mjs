@@ -36,7 +36,7 @@ test('creates a Canadian transactions Link token and advances cursor only after 
   await plaid.complete({ publicToken: 'public', metadata: { institution: { name: 'Bank' }, accounts: [{ id: 'p1', name: 'Visa', type: 'credit' }] } });
   await plaid.setMappings({ id: 'item-1', mappings: [{ plaidAccountId: 'p1', actualAccountId: 'a1' }] });
   assert.deepEqual(await plaid.sync('item-1'), { id: 'item-1', added: 2, modified: 0, removed: 0 });
-  assert.deepEqual(imported.map(({ importedId, amountCents }) => ({ importedId, amountCents })), [{ importedId: 't1', amountCents: -1234 }, { importedId: 't2', amountCents: 124 }]);
+  assert.deepEqual(imported.map(({ importedId, account, amountCents }) => ({ importedId, account, amountCents })), [{ importedId: 't1', account: 'Visa', amountCents: -1234 }, { importedId: 't2', account: 'Visa', amountCents: 124 }]);
   assert.equal(JSON.parse(await plaid.debugState()).items[0].cursor, 'cursor-2');
 });
 

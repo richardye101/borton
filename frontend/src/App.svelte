@@ -893,7 +893,7 @@
             <header><div><h2 id="needs-attention-title">Needs attention</h2></div><nav class="attention-pagination" aria-label="Review queue"><span aria-live="polite">{#if homeReviewsLoading}Loading…{:else}{homeReviews.length} of {homeReviewTotal}{/if}</span></nav></header>
             {#each homeReviews as row (row.id)}
               <article class="attention-row">
-                <div class="attention-review-summary"><strong>{row.merchant || (row.source === 'receipt' ? 'Receipt uploaded' : 'Transaction')}</strong><p>{row.account || 'Account pending'}{#if row.amountCents != null} · {money(Math.abs(row.amountCents))}{/if}{#if existingTransactionReview(row)} · Categorize this imported transaction{/if}</p></div>
+                <div class="attention-review-summary"><strong>{row.merchant || (row.source === 'receipt' ? 'Receipt uploaded' : 'Transaction')}</strong><p>{itemName(accounts, row.accountId) || row.account || 'Account pending'}{#if row.amountCents != null} · {money(Math.abs(row.amountCents))}{/if}{#if existingTransactionReview(row)} · Categorize this imported transaction{/if}</p></div>
                 {#if row.source === 'manual'}
                   <div class="attention-actions"><button class="secondary" on:click={() => resolveReview(row, 'complete')}>Mark Done</button></div>
                 {:else}

@@ -53,6 +53,16 @@ test('shows the signed-in account and version in the desktop sidebar', async () 
   assert.match(app, /import \{ version as appVersion \} from '\.\.\/\.\.\/package\.json'/);
 });
 
+test('keeps the desktop account footer in the viewport beside long content', async () => {
+  const css = await fs.readFile(new URL('../frontend/src/app.css', import.meta.url), 'utf8');
+  assert.match(css, /\.sidebar\{[^}]*position:sticky[^}]*top:0[^}]*height:100dvh/);
+});
+
+test('uses the mapped Actual account name when a Plaid review lacks one', async () => {
+  const app = await fs.readFile(new URL('../frontend/src/App.svelte', import.meta.url), 'utf8');
+  assert.match(app, /itemName\(accounts, row\.accountId\) \|\| row\.account \|\| 'Account pending'/);
+});
+
 test('opens a completed review’s matched Actual transaction and exposes its details', async () => {
   const app = await fs.readFile(new URL('../frontend/src/App.svelte', import.meta.url), 'utf8');
   assert.match(app, /function matchedReviewTransactionId/);
