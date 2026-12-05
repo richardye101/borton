@@ -24,6 +24,11 @@ test('routes Reviews as a first-class page', () => {
   assert.deepEqual(routeFromPath('/reviews'), { view: 'reviews', transactionId: '' });
   assert.equal(pathForRoute('reviews'), '/reviews');
 });
+
+test('routes a transaction to its dedicated detail page', () => {
+  assert.deepEqual(routeFromPath('/transactions/txn-42'), { view: 'transaction', transactionId: 'txn-42' });
+  assert.equal(pathForRoute('transaction', 'txn-42'), '/transactions/txn-42');
+});
 test('uses SPA navigation only for unmodified primary clicks', () => {
   assert.equal(typeof router.isUnmodifiedPrimaryClick, 'function');
   assert.equal(router.isUnmodifiedPrimaryClick({ button: 0 }), true);
@@ -105,7 +110,7 @@ test('lets the completed Reviews view audit and display verified historical impo
 
 test('renders the desktop sidebar navigation', async () => {
   const app = await fs.readFile(new URL('../frontend/src/App.svelte', import.meta.url), 'utf8');
-  assert.match(app, /<aside><h1>Borton<\/h1>/);
+  assert.match(app, /<aside class="workspace-nav"><h1>Borton<\/h1>/);
   assert.match(app, /class:active=\{view === 'reviews'\}/);
   assert.match(app, /<span>Add expense<\/span>/);
 });
