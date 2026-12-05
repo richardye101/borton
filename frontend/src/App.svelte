@@ -1141,7 +1141,7 @@
                     <td><button class="cell-edit" on:click={() => editTransaction(row, 'note')}>{row.note || '—'}</button></td>
                     <td class="amount"><button class="cell-edit" on:click={() => editTransaction(row, 'amount')}>{#if row.splitDetails?.length || row.sharedDebt}<small class="split-total">Total</small>{/if}{money(row.amountCents)}</button></td>
                     <td class="row-actions">
-                      <button class="row-action" on:click={() => editTransaction(row)} aria-label="Edit expense" title="Edit expense">✎</button>
+                      <button class="row-action" on:click={() => editTransaction(row)} aria-label="Edit expense" title="Edit expense"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4Z"/></svg></button>
                       <button class="row-action secondary" on:click={() => openReviewLater(row)} aria-label="Review later" title="Review later">◷</button>
                     </td>
                   {/if}

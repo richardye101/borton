@@ -99,6 +99,13 @@ test('keeps mobile transaction amounts and actions on one line', async () => {
   assert.match(css, /tbody>tr\[id\^="transaction-"\]:not\(\.editing\)>td:nth-child\(3\),\.transactions tbody>tr\[id\^="transaction-"\]:not\(\.editing\)>td:nth-child\(4\),\.transactions tbody>tr\[id\^="transaction-"\]:not\(\.editing\)>td:nth-child\(5\)\{display:none!important/);
 });
 
+test('uses a minimal SVG for the recent expense edit action', async () => {
+  const app = await fs.readFile(new URL('../frontend/src/App.svelte', import.meta.url), 'utf8');
+  const css = await fs.readFile(new URL('../frontend/src/app.css', import.meta.url), 'utf8');
+  assert.match(app, /aria-label="Edit expense"[^>]*><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4Z"\/><\/svg><\/button>/);
+  assert.match(css, /\.row-action svg\{[^}]*width:1rem[^}]*height:1rem/);
+});
+
 test('opens a saved expense in its dedicated detail page', async () => {
   const app = await fs.readFile(new URL('../frontend/src/App.svelte', import.meta.url), 'utf8');
   assert.match(app, /function viewSavedTransaction\(\)[\s\S]*show\('transaction', \{ transactionId: editNotice\.transactionId \}\)/);
