@@ -13,6 +13,7 @@ export function createWebApplication({ actual, extractor, transcriber, cardmap =
     createPurchaseGroup: (payload) => actual.createPurchaseGroup(payload),
     removePurchaseGroup: (payload) => actual.removePurchaseGroup(payload),
     summary: (query) => actual.summary(query),
+    categoryPlan: (query) => actual.categoryPlan(query),
     shared: () => actual.shared(),
     duplicates: (row) => actual.checkDuplicates(row),
     validateBatch: (payload) => actual.validateBatch(payload),
