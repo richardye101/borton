@@ -28,3 +28,14 @@ test('routes receipt images only to Gemini', async () => {
   });
   assert.deepEqual(await router.handlers.receipt({ artifactPath: '/private/receipt.jpg' }), { receipt: '/private/receipt.jpg' });
 });
+
+test('routes category and review work through the text gateway route', async () => {
+  const calls = [];
+  const router = createWebAiRouter({ gateway: { run: async (type, request) => { calls.push({ type, request }); return request.job; } } });
+  assert.deepEqual(await router.handlers.category({ id: 'category-1' }), { id: 'category-1' });
+  assert.deepEqual(await router.handlers.review({ id: 'review-1' }), { id: 'review-1' });
+  assert.deepEqual(calls, [
+    { type: 'text', request: { type: 'category', job: { id: 'category-1' } } },
+    { type: 'text', request: { type: 'review', job: { id: 'review-1' } } },
+  ]);
+});

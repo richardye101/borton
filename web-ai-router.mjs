@@ -2,8 +2,9 @@ import { RetryableError } from './retry-queue.mjs';
 
 const types = ['receipt', 'chat', 'transcription', 'category', 'review'];
 
-export function createWebAiRouter({ gemini = {}, groq = {} } = {}) {
+export function createWebAiRouter({ gateway, gemini = {}, groq = {} } = {}) {
   const run = async (type, job) => {
+    if (gateway) return gateway.run(type === 'receipt' ? 'receipt' : type === 'transcription' ? 'transcription' : 'text', { type, job });
     const providers = type === 'receipt' ? [gemini] : [groq, gemini];
     let failure;
     for (const provider of providers) {
