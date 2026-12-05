@@ -13,4 +13,6 @@ test('uses the refreshed application shell and visual tokens', async () => {
   assert.match(css, /--borton-ink/);
   assert.match(css, /\.app-shell\{/);
   assert.match(css, /\.quick-add\{/);
+  assert.match(css, /\.summary-total::before\{/);
+  assert.match(css, /\.shared-person header strong\{/);
 });
