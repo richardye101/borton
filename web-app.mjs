@@ -17,6 +17,7 @@ export function createWebApplication({ actual, extractor, transcriber, cardmap =
   };
   return {
     bootstrap: () => actual.bootstrap(),
+    accounts: () => actual.accounts(),
     transactions: (query) => actual.findTransactions(query),
     editTransaction: (payload) => actual.editTransaction(payload),
     splitTransaction: (payload) => actual.splitTransaction(payload),

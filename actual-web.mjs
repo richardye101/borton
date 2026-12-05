@@ -357,6 +357,20 @@ export function createActualWeb({ api, dataDir, lockPath = path.join(dataDir, 'a
       const [{ accounts, categories }, rows] = await Promise.all([maps(), transactions({})]);
       return { currency, syncedAt: new Date(lastSync).toISOString(), accounts: [...accounts.values()].filter((row) => !row.closed).map((row) => ({ id: row.id, name: row.name, owner: accountOwner(row.name) || null })), categories: [...categories.values()].filter((row) => !row.hidden && !row.is_income).map((row) => ({ id: row.id, name: row.name })), transactions: rows };
     },
+    async accounts() {
+      await sync();
+      const { accounts } = await maps();
+      const visible = [...accounts.values()].filter((row) => !row.closed);
+      return {
+        accounts: await Promise.all(visible.map(async (row) => ({
+          id: row.id,
+          name: row.name,
+          owner: accountOwner(row.name) || null,
+          onBudget: !row.offbudget,
+          balanceCents: await api.getAccountBalance(row.id),
+        }))),
+      };
+    },
     findTransactions: transactions,
     async reviewCandidates({ accountId, date } = {}) {
       if (typeof accountId !== 'string' || !accountId || !/^\d{4}-\d{2}-\d{2}$/.test(date || '')) return [];

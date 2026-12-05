@@ -51,6 +51,7 @@ export function createWebServer({ auth, app = {}, staticDir, allowedRemote = [],
   if (!auth || !staticDir) throw new Error('auth and staticDir are required.');
   const dispatch = {
     'GET /api/bootstrap': 'bootstrap',
+    'GET /api/accounts': 'accounts',
     'GET /api/transactions': 'transactions',
     'POST /api/transactions/edit': 'editTransaction',
     'POST /api/transactions/split': 'splitTransaction',
