@@ -18,6 +18,12 @@
   let quick = { merchant: '', amount: '', date: today(), account: '', category: '', note: '' };
   let search = '';
   let transactions = [];
+  let purchaseGroupSelection = [];
+  let purchaseGroupCategoryId = '';
+  let purchaseGroupComment = '';
+  let purchaseGroupError = '';
+  let purchaseGroupBusy = false;
+  let purchaseGroupActionId = '';
   let batch = [];
   let assistantJobs = [];
   let chatOpen = false;
@@ -431,6 +437,71 @@
   async function searchTransactions() {
     transactions = await request(`/api/transactions?query=${encodeURIComponent(search)}`, { csrf });
   }
+  function canGroupPurchase(row) {
+    return row.isExpense && !row.debt && !row.sharedDebt && !row.splitTransactionIds?.length && !row.purchaseGroup;
+  }
+
+  function togglePurchaseGroupSelection(row, selected) {
+    const hasRow = purchaseGroupSelection.some((member) => member.id === row.id);
+    if (selected && !hasRow) {
+      if (purchaseGroupSelection.length >= 50) { purchaseGroupError = 'A purchase group can include up to 50 expenses.'; return; }
+      purchaseGroupSelection = [...purchaseGroupSelection, row];
+    } else if (!selected && hasRow) {
+      purchaseGroupSelection = purchaseGroupSelection.filter((member) => member.id !== row.id);
+    }
+    purchaseGroupError = '';
+  }
+
+  function clearPurchaseGroupSelection() {
+    purchaseGroupSelection = [];
+    purchaseGroupCategoryId = '';
+    purchaseGroupComment = '';
+    purchaseGroupError = '';
+  }
+
+  async function refreshPurchaseGroupTransactions() {
+    if (search) { await searchTransactions(); return; }
+    const data = await request('/api/bootstrap', { csrf });
+    boot = data; transactions = data.transactions; recentUpdatedAt = new Date();
+  }
+
+  async function groupSelectedPurchases() {
+    const comment = purchaseGroupComment.trim();
+    if (purchaseGroupSelection.length < 2 || !purchaseGroupCategoryId || !comment || comment.length > 1000) {
+      purchaseGroupError = 'Choose a category and enter a comment for at least two expenses.';
+      return;
+    }
+    purchaseGroupBusy = true; purchaseGroupError = '';
+    try {
+      await request('/api/purchase-groups', {
+        csrf, method: 'POST',
+        body: {
+          members: purchaseGroupSelection.map(({ id, accountId, date }) => ({ id, accountId, date })),
+          categoryId: purchaseGroupCategoryId,
+          comment,
+        },
+      });
+      clearPurchaseGroupSelection();
+      summaryCache.clear();
+      try { await refreshPurchaseGroupTransactions(); }
+      catch (error) { purchaseGroupError = `Group created, but the transaction list could not refresh. Refresh the page. ${error.message}`; }
+    } catch (error) { purchaseGroupError = error.message; }
+    finally { purchaseGroupBusy = false; }
+  }
+
+  async function ungroupPurchaseGroup(row) {
+    const group = row?.purchaseGroup;
+    if (!group || purchaseGroupActionId || !window.confirm('Remove this group and its shared comment? Actual transactions, categories, and Notes will stay unchanged.')) return;
+    purchaseGroupActionId = group.id; purchaseGroupError = '';
+    try {
+      await request('/api/purchase-groups/remove', { csrf, method: 'POST', body: { id: group.id } });
+      summaryCache.clear();
+      try { await refreshPurchaseGroupTransactions(); }
+      catch (error) { purchaseGroupError = `Group removed, but the transaction list could not refresh. Refresh the page. ${error.message}`; }
+    } catch (error) { purchaseGroupError = error.message; }
+    finally { purchaseGroupActionId = ''; }
+  }
+
 
   function toggleSort(key) {
     tableSort = { key, direction: tableSort.key === key && tableSort.direction === 'asc' ? 'desc' : 'asc' };
@@ -863,7 +934,158 @@
         <section class="card"><div class="toolbar page-toolbar"><h2>Recent expenses</h2><div class="toolbar-actions"><button class="icon-button" class:pressed={hideAmounts} on:click={toggleAmounts} aria-label={hideAmounts ? 'Show amounts' : 'Hide amounts'} title={hideAmounts ? 'Show amounts' : 'Hide amounts'}>{@html hideAmounts ? '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 3 18 18M10.6 10.6a2 2 0 0 0 2.8 2.8M9.9 5.1A10.8 10.8 0 0 1 12 4c5.2 0 8.8 5.1 9.8 8-0.4 1.1-1.2 2.6-2.5 4M6.2 6.2C4.2 7.8 2.8 10.2 2.2 12c1 2.9 4.6 8 9.8 8 1.3 0 2.5-.3 3.6-.8"/></svg>' : '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.2 12C3.2 9.1 6.8 4 12 4s8.8 5.1 9.8 8c-1 2.9-4.6 8-9.8 8S3.2 14.9 2.2 12Z"/><circle cx="12" cy="12" r="3"/></svg>' }</button><button class="icon-button" on:click={loadBoot} aria-label="Refresh recent expenses" title={`Updated ${new Date(boot.syncedAt).toLocaleString()}`}>↻</button>{#if recentUpdatedAt}<small class="updated">Updated {recentUpdatedAt.toLocaleString()}</small>{/if}</div></div>
           <section class="quick-add"><form on:submit|preventDefault={addQuickExpense}><div class="quick-add-heading"><h3>Quick add</h3><button>Add expense</button></div><div class="quick-fields"><label>Merchant<input bind:value={quick.merchant} placeholder="Merchant" required></label><label>Amount<input bind:value={quick.amount} placeholder="Amount" inputmode="decimal" required></label><label>Date<input bind:value={quick.date} type="date" required></label><Picker label="Paid from" items={accounts} bind:value={quick.account} placeholder="Search accounts" required /><Picker label="Category" items={categories} bind:value={quick.category} placeholder="Search categories" required /></div><label class="quick-note notes-field">Notes<textarea bind:value={quick.note} rows="2" placeholder="What was this for?"></textarea><DictationButton bind:value={quick.note} {csrf} /></label>{#if quickError}<output class="error">{quickError}</output>{/if}</form></section>
           <div class="toolbar search-bar"><input bind:value={search} placeholder="Search merchant or notes"><button on:click={searchTransactions}>Search</button></div>
-          <table class="transactions"><thead><tr><th><button class="column-sort" on:click={() => toggleSort('date')}>Date {sortIndicator('date')}</button></th><th><button class="column-sort" on:click={() => toggleSort('merchant')}>Merchant {sortIndicator('merchant')}</button></th><th><button class="column-sort" on:click={() => toggleSort('account')}>Account {sortIndicator('account')}</button></th><th><button class="column-sort" on:click={() => toggleSort('category')}>Category {sortIndicator('category')}</button></th><th>Notes</th><th class="amount"><button class="column-sort" on:click={() => toggleSort('amount')}>Amount {sortIndicator('amount')}</button></th><th class="row-actions"><span class="sr-only">Save or cancel</span></th></tr><tr class="column-filters"><th><input bind:value={tableFilters.date} aria-label="Filter date" placeholder="Filter"></th><th><input bind:value={tableFilters.merchant} aria-label="Filter merchant" placeholder="Filter"></th><th><input bind:value={tableFilters.account} aria-label="Filter account" placeholder="Filter"></th><th><input bind:value={tableFilters.category} aria-label="Filter category" placeholder="Filter"></th><th></th><th><input bind:value={tableFilters.amount} aria-label="Filter amount" placeholder="Filter"></th><th></th></tr></thead><tbody>{#each filteredRows(transactions) as row}<tr id={`transaction-${row.id}`} class:editing={editingId === row.id} class:highlighted={highlightedTransactionId === row.id}>{#if editingId === row.id}<td><input id={`edit-${row.id}-date`} bind:value={edit.date} type="date" aria-label="Date"></td><td><input id={`edit-${row.id}-merchant`} bind:value={edit.merchant} aria-label="Merchant"></td><td><Picker label="" inputId={`edit-${row.id}-account`} items={accounts} bind:value={edit.account} placeholder="Account" /></td><td><Picker label="" inputId={`edit-${row.id}-category`} items={categories} bind:value={edit.category} placeholder="Category" /></td><td><textarea id={`edit-${row.id}-note`} bind:value={edit.note} rows="2" aria-label="Notes"></textarea></td><td class="amount"><input id={`edit-${row.id}-amount`} bind:value={edit.amount} inputmode="decimal" aria-label="Amount"></td><td class="edit-actions">{#if edit.hasSharedDebt}<button class="table-icon secondary" disabled title="Already a shared expense" aria-label="Already a shared expense">÷</button>{:else}<button class="table-icon secondary" on:click={startSplit} disabled={savingEdit} title="Convert to shared expense" aria-label="Convert to shared expense">÷</button>{/if}<button class="table-icon" on:click={confirmEdit} disabled={savingEdit} title="Save changes" aria-label="Save changes">✓</button><button class="table-icon secondary" on:click={cancelEdit} title="Cancel editing" aria-label="Cancel editing">×</button></td>{:else}<td><button class="cell-edit" on:click={() => editTransaction(row, 'date')}>{row.date}</button></td><td><button class="cell-edit" on:click={() => editTransaction(row, 'merchant')}>{row.merchant}</button>{#if needsAttention(row.id)}<span class="transaction-attention">Needs attention</span>{/if}</td><td><button class="cell-edit" on:click={() => editTransaction(row, 'account')}>{row.account}</button></td><td><button class="cell-edit" on:click={() => editTransaction(row, 'category')} aria-label={`Edit category${row.category ? `: ${row.category}` : ' (empty)'}`}>{row.category || ''}</button></td><td><button class="cell-edit" on:click={() => editTransaction(row, 'note')}>{row.note || '—'}</button></td><td class="amount"><button class="cell-edit" on:click={() => editTransaction(row, 'amount')}>{#if row.splitDetails?.length || row.sharedDebt}<small class="split-total">Total</small>{/if}{money(row.amountCents)}</button></td><td class="row-actions"><button class="row-action" on:click={() => editTransaction(row)} aria-label="Edit expense" title="Edit expense">✎</button><button class="row-action secondary" on:click={() => openReviewLater(row)} aria-label="Review later" title="Review later">◷</button></td>{/if}</tr>{#if editingId === row.id && editError}<tr class="edit-error"><td colspan="7"><output class="error">{editError}</output></td></tr>{/if}{#if splittingId === row.id}{@const preview = splitPreview()}<tr class="split-editor"><td colspan="7"><div><strong>{splitDirection()}</strong><div class="split-mode" role="group" aria-label="Split method"><button class:pressed={splitMode === 'equal'} class="secondary" on:click={() => splitMode = 'equal'}>Equal</button><button class:pressed={splitMode === 'amount'} class="secondary" on:click={() => splitMode = 'amount'}>$</button><button class:pressed={splitMode === 'percent'} class="secondary" on:click={() => splitMode = 'percent'}>%</button></div>{#if splitOwner()}<label class="split-value">{splitMode === 'equal' ? 'Your share' : splitMode === 'amount' ? 'Your amount' : 'Your %'}{#if splitMode !== 'equal'}<input bind:value={splitShares[0].value} inputmode="decimal" placeholder={splitMode === 'amount' ? '0.00' : '0'} aria-label="Your share">{/if}</label>{:else}<div class="split-people">{#each splitShares as share, index}<div><input bind:value={share.person} placeholder="Name" aria-label="Person sharing this expense">{#if splitMode !== 'equal'}<input bind:value={share.value} inputmode="decimal" placeholder={splitMode === 'amount' ? '0.00' : '0'} aria-label="Share amount">{/if}{#if splitShares.length > 1}<button class="secondary split-remove" on:click={() => removeSplitPerson(index)} aria-label="Remove {share.person || 'person'}">×</button>{/if}</div>{/each}<button class="secondary split-add" on:click={addSplitPerson}>+ Person</button></div>{/if}{#if preview}<small>You: {money(preview.yourCents)}</small>{/if}<small>Use ✓ to save</small><button class="secondary" on:click={cancelSplit} aria-label="Cancel split">Cancel split</button></div></td></tr>{/if}{#if splitSummary(row) && editingId !== row.id}{@const sharing = splitSummary(row)}<tr class:negative={sharing.direction === 'you_owe_them'} class="split-line split-summary"><td></td><td colspan="2"><span class="split-label">↳ {sharing.direction === 'they_owe_you' ? `${sharing.person} owes you` : `You owe ${sharing.person}`}</span></td><td><span>{sharing.account}</span></td><td></td><td class="amount">{money(sharing.amountCents)}</td><td></td></tr>{/if}{:else}<tr><td colspan="7" class="muted">No transactions found.</td></tr>{/each}</tbody></table>
+          {#if purchaseGroupSelection.length}
+            <form class="purchase-group-form" aria-labelledby="purchase-group-title" on:submit|preventDefault={groupSelectedPurchases}>
+              <h3 id="purchase-group-title">Group Selected Expenses ({purchaseGroupSelection.length})</h3>
+              <ul class="purchase-group-members">
+                {#each purchaseGroupSelection as member (member.id)}
+                  <li>
+                    <span>{member.merchant} · {member.date} · {money(member.amountCents)}</span>
+                    <small>Current category: {itemName(categories, member.categoryId) || 'Uncategorized'}</small>
+                  </li>
+                {/each}
+              </ul>
+              <div class="purchase-group-fields">
+                <label>New Shared Category
+                  <select bind:value={purchaseGroupCategoryId} required>
+                    <option value="">Choose a category</option>
+                    {#each categories as category (category.id)}<option value={category.id}>{category.name}</option>{/each}
+                  </select>
+                </label>
+                <label>Shared Comment
+                  <textarea bind:value={purchaseGroupComment} rows="2" maxlength="1000" required></textarea>
+                </label>
+              </div>
+              <p class="muted">{purchaseGroupSelection.length < 2 ? 'Select at least one more expense.' : 'Each selected transaction’s category will change to the shared category.'}</p>
+              <div class="purchase-group-actions">
+                <button type="submit" disabled={purchaseGroupBusy || purchaseGroupSelection.length < 2}>{purchaseGroupBusy ? 'Grouping…' : 'Group & Apply Category'}</button>
+                <button type="button" class="secondary" on:click={clearPurchaseGroupSelection} disabled={purchaseGroupBusy}>Cancel</button>
+              </div>
+            </form>
+          {/if}
+          {#if purchaseGroupError}<output class="error purchase-group-error" role="alert">{purchaseGroupError}</output>{/if}
+          <table class="transactions">
+            <thead>
+              <tr>
+                <th><button class="column-sort" on:click={() => toggleSort('date')}>Date {sortIndicator('date')}</button></th>
+                <th><button class="column-sort" on:click={() => toggleSort('merchant')}>Merchant {sortIndicator('merchant')}</button></th>
+                <th><button class="column-sort" on:click={() => toggleSort('account')}>Account {sortIndicator('account')}</button></th>
+                <th><button class="column-sort" on:click={() => toggleSort('category')}>Category {sortIndicator('category')}</button></th>
+                <th>Notes</th>
+                <th class="amount"><button class="column-sort" on:click={() => toggleSort('amount')}>Amount {sortIndicator('amount')}</button></th>
+                <th class="row-actions"><span class="sr-only">Save or cancel</span></th>
+              </tr>
+              <tr class="column-filters">
+                <th><input bind:value={tableFilters.date} aria-label="Filter date" placeholder="Filter"></th>
+                <th><input bind:value={tableFilters.merchant} aria-label="Filter merchant" placeholder="Filter"></th>
+                <th><input bind:value={tableFilters.account} aria-label="Filter account" placeholder="Filter"></th>
+                <th><input bind:value={tableFilters.category} aria-label="Filter category" placeholder="Filter"></th>
+                <th></th>
+                <th><input bind:value={tableFilters.amount} aria-label="Filter amount" placeholder="Filter"></th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody>
+              {#each filteredRows(transactions) as row}
+                <tr id={`transaction-${row.id}`} class:editing={editingId === row.id} class:highlighted={highlightedTransactionId === row.id}>
+                  {#if editingId === row.id}
+                    <td><input id={`edit-${row.id}-date`} bind:value={edit.date} type="date" aria-label="Date"></td>
+                    <td><input id={`edit-${row.id}-merchant`} bind:value={edit.merchant} aria-label="Merchant"></td>
+                    <td><Picker label="" inputId={`edit-${row.id}-account`} items={accounts} bind:value={edit.account} placeholder="Account" /></td>
+                    <td><Picker label="" inputId={`edit-${row.id}-category`} items={categories} bind:value={edit.category} placeholder="Category" /></td>
+                    <td><textarea id={`edit-${row.id}-note`} bind:value={edit.note} rows="2" aria-label="Notes"></textarea></td>
+                    <td class="amount"><input id={`edit-${row.id}-amount`} bind:value={edit.amount} inputmode="decimal" aria-label="Amount"></td>
+                    <td class="edit-actions">
+                      {#if edit.hasSharedDebt}
+                        <button class="table-icon secondary" disabled title="Already a shared expense" aria-label="Already a shared expense">÷</button>
+                      {:else}
+                        <button class="table-icon secondary" on:click={startSplit} disabled={savingEdit} title="Convert to shared expense" aria-label="Convert to shared expense">÷</button>
+                      {/if}
+                      <button class="table-icon" on:click={confirmEdit} disabled={savingEdit} title="Save changes" aria-label="Save changes">✓</button>
+                      <button class="table-icon secondary" on:click={cancelEdit} title="Cancel editing" aria-label="Cancel editing">×</button>
+                    </td>
+                  {:else}
+                    <td><button class="cell-edit" on:click={() => editTransaction(row, 'date')}>{row.date}</button></td>
+                    <td class="purchase-group-merchant">
+                      {#if canGroupPurchase(row)}
+                        <label class="purchase-group-select">
+                          <input
+                            type="checkbox"
+                            checked={purchaseGroupSelection.some((member) => member.id === row.id)}
+                            on:change={(event) => togglePurchaseGroupSelection(row, event.currentTarget.checked)}
+                            disabled={purchaseGroupBusy || (purchaseGroupSelection.length >= 50 && !purchaseGroupSelection.some((member) => member.id === row.id))}
+                          >
+                          <span class="sr-only">Select {row.merchant} for a purchase group</span>
+                        </label>
+                      {/if}
+                      <button class="cell-edit" on:click={() => editTransaction(row, 'merchant')}>{row.merchant}</button>
+                      {#if needsAttention(row.id)}<span class="transaction-attention">Needs attention</span>{/if}
+                      {#if row.purchaseGroup}
+                        <small class="purchase-group-comment"><strong>Group comment:</strong> {row.purchaseGroup.comment}</small>
+                        <button type="button" class="secondary purchase-group-ungroup" on:click={() => ungroupPurchaseGroup(row)} disabled={purchaseGroupActionId === row.purchaseGroup.id}>{purchaseGroupActionId === row.purchaseGroup.id ? 'Removing…' : 'Ungroup'}</button>
+                      {/if}
+                    </td>
+                    <td><button class="cell-edit" on:click={() => editTransaction(row, 'account')}>{row.account}</button></td>
+                    <td><button class="cell-edit" on:click={() => editTransaction(row, 'category')} aria-label={`Edit category${row.category ? `: ${row.category}` : ' (empty)'}`}>{row.category || ''}</button></td>
+                    <td><button class="cell-edit" on:click={() => editTransaction(row, 'note')}>{row.note || '—'}</button></td>
+                    <td class="amount"><button class="cell-edit" on:click={() => editTransaction(row, 'amount')}>{#if row.splitDetails?.length || row.sharedDebt}<small class="split-total">Total</small>{/if}{money(row.amountCents)}</button></td>
+                    <td class="row-actions">
+                      <button class="row-action" on:click={() => editTransaction(row)} aria-label="Edit expense" title="Edit expense">✎</button>
+                      <button class="row-action secondary" on:click={() => openReviewLater(row)} aria-label="Review later" title="Review later">◷</button>
+                    </td>
+                  {/if}
+                </tr>
+                {#if editingId === row.id && editError}<tr class="edit-error"><td colspan="7"><output class="error">{editError}</output></td></tr>{/if}
+                {#if splittingId === row.id}
+                  {@const preview = splitPreview()}
+                  <tr class="split-editor">
+                    <td colspan="7">
+                      <div>
+                        <strong>{splitDirection()}</strong>
+                        <div class="split-mode" role="group" aria-label="Split method">
+                          <button class:pressed={splitMode === 'equal'} class="secondary" on:click={() => splitMode = 'equal'}>Equal</button>
+                          <button class:pressed={splitMode === 'amount'} class="secondary" on:click={() => splitMode = 'amount'}>$</button>
+                          <button class:pressed={splitMode === 'percent'} class="secondary" on:click={() => splitMode = 'percent'}>%</button>
+                        </div>
+                        {#if splitOwner()}
+                          <label class="split-value">{splitMode === 'equal' ? 'Your share' : splitMode === 'amount' ? 'Your amount' : 'Your %'}
+                            {#if splitMode !== 'equal'}<input bind:value={splitShares[0].value} inputmode="decimal" placeholder={splitMode === 'amount' ? '0.00' : '0'} aria-label="Your share">{/if}
+                          </label>
+                        {:else}
+                          <div class="split-people">
+                            {#each splitShares as share, index}
+                              <div>
+                                <input bind:value={share.person} placeholder="Name" aria-label="Person sharing this expense">
+                                {#if splitMode !== 'equal'}<input bind:value={share.value} inputmode="decimal" placeholder={splitMode === 'amount' ? '0.00' : '0'} aria-label="Share amount">{/if}
+                                {#if splitShares.length > 1}<button class="secondary split-remove" on:click={() => removeSplitPerson(index)} aria-label="Remove {share.person || 'person'}">×</button>{/if}
+                              </div>
+                            {/each}
+                            <button class="secondary split-add" on:click={addSplitPerson}>+ Person</button>
+                          </div>
+                        {/if}
+                        {#if preview}<small>You: {money(preview.yourCents)}</small>{/if}
+                        <small>Use ✓ to save</small>
+                        <button class="secondary" on:click={cancelSplit} aria-label="Cancel split">Cancel split</button>
+                      </div>
+                    </td>
+                  </tr>
+                {/if}
+                {#if splitSummary(row) && editingId !== row.id}
+                  {@const sharing = splitSummary(row)}
+                  <tr class:negative={sharing.direction === 'you_owe_them'} class="split-line split-summary">
+                    <td></td>
+                    <td colspan="2"><span class="split-label">↳ {sharing.direction === 'they_owe_you' ? `${sharing.person} owes you` : `You owe ${sharing.person}`}</span></td>
+                    <td><span>{sharing.account}</span></td>
+                    <td></td>
+                    <td class="amount">{money(sharing.amountCents)}</td>
+                    <td></td>
+                  </tr>
+                {/if}
+              {:else}
+                <tr><td colspan="7" class="muted">No transactions found.</td></tr>
+              {/each}
+            </tbody>
+          </table>
         </section>
       {:else if view === 'summary'}
         <section class="card"><div class="toolbar page-toolbar">{#if summaryDetail}<button class="back-title" on:click={() => { summaryDetail = null; summaryDetailFilters = null; }} aria-label="Back to summary">← <span>Summary</span></button>{:else}<h2>Summary</h2>{/if}<div class="toolbar-actions"><button class="icon-button" class:pressed={hideAmounts} on:click={toggleAmounts} aria-label={hideAmounts ? 'Show amounts' : 'Hide amounts'} title={hideAmounts ? 'Show amounts' : 'Hide amounts'}>{@html hideAmounts ? '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 3 18 18M10.6 10.6a2 2 0 0 0 2.8 2.8M9.9 5.1A10.8 10.8 0 0 1 12 4c5.2 0 8.8 5.1 9.8 8-0.4 1.1-1.2 2.6-2.5 4M6.2 6.2C4.2 7.8 2.8 10.2 2.2 12c1 2.9 4.6 8 9.8 8 1.3 0 2.5-.3 3.6-.8"/></svg>' : '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.2 12C3.2 9.1 6.8 4 12 4s8.8 5.1 9.8 8c-1 2.9-4.6 8-9.8 8S3.2 14.9 2.2 12Z"/><circle cx="12" cy="12" r="3"/></svg>' }</button><button class="icon-button" on:click={() => loadSummary(true)} aria-label="Refresh summary" title={summaryUpdatedAt ? `Updated ${summaryUpdatedAt.toLocaleString()}` : 'Refresh summary'}>↻</button>{#if summaryUpdatedAt}<small class="updated">Updated {summaryUpdatedAt.toLocaleString()}</small>{/if}</div></div>

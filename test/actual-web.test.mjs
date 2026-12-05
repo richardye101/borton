@@ -453,3 +453,241 @@ test('uses a percentage as your share when the named account owner paid', async 
   assert.deepEqual(result, { status: 'complete', transactionId: 'created-2-0', direction: 'you_owe_them', person: 'Tia', shares: [{ person: 'Tia', account: 'Owed by Tia', amountCents: 300 }] });
   assert.equal(api.writes[2].rows[0].amount, -300);
 });
+
+function purchaseGroupApi(extraTransactions = []) {
+  const api = fakeActual(extraTransactions);
+  api.getCategories = async () => [
+    { id: 'c1', name: 'Groceries', hidden: false },
+    { id: 'c2', name: 'Travel', hidden: false },
+    { id: 'income', name: 'Salary', hidden: false, is_income: true },
+  ];
+  return api;
+}
+
+function purchaseGroupInput(overrides = {}) {
+  return {
+    members: [
+      { id: 'old', accountId: 'a1', date: '2026-10-23' },
+      { id: 'old-2', accountId: 'a1', date: '2026-10-22' },
+    ],
+    categoryId: 'c2',
+    comment: 'Shared comment',
+    ...overrides,
+  };
+}
+
+test('groups expenses with category-only writes and persists separate group metadata', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'borton-actual-web-'));
+  const api = purchaseGroupApi();
+  api.transactions[0].notes = 'Keep this Actual note';
+  api.transactions[1].notes = 'Keep the other Actual note';
+  const now = () => Date.parse('2026-10-24T12:00:00Z');
+  const web = createActualWeb({ api, dataDir: dir, now });
+
+  const result = await web.createPurchaseGroup(purchaseGroupInput());
+
+  assert.equal(result.status, 'complete');
+  assert.deepEqual(result.group.transactionIds, ['old', 'old-2']);
+  assert.equal(result.group.comment, 'Shared comment');
+  assert.deepEqual(api.writes, [
+    { id: 'old', fields: { category: 'c2' } },
+    { id: 'old-2', fields: { category: 'c2' } },
+  ]);
+  assert.equal(api.transactions.find((row) => row.id === 'old').notes, 'Keep this Actual note');
+  assert.equal(api.transactions.find((row) => row.id === 'old-2').notes, 'Keep the other Actual note');
+  assert.equal(fs.statSync(path.join(dir, 'purchase-groups.json')).mode & 0o777, 0o600);
+
+  const restored = await createActualWeb({ api, dataDir: dir, now }).bootstrap();
+  for (const id of ['old', 'old-2']) {
+    const row = restored.transactions.find((transaction) => transaction.id === id);
+    assert.deepEqual(row.purchaseGroup, {
+      id: result.group.id,
+      comment: 'Shared comment',
+      transactionIds: ['old', 'old-2'],
+    });
+  }
+});
+
+test('rejects invalid purchase-group input before updating Actual', async (t) => {
+  const cases = [
+    {
+      name: 'stale date',
+      input: { members: [{ id: 'old', accountId: 'a1', date: '2026-10-24' }, { id: 'old-2', accountId: 'a1', date: '2026-10-22' }] },
+      error: /changed/i,
+    },
+    {
+      name: 'wrong account',
+      input: { members: [{ id: 'old', accountId: 'a3', date: '2026-10-23' }, { id: 'old-2', accountId: 'a1', date: '2026-10-22' }] },
+      error: /changed/i,
+    },
+    {
+      name: 'duplicate transaction',
+      input: { members: [{ id: 'old', accountId: 'a1', date: '2026-10-23' }, { id: 'old', accountId: 'a1', date: '2026-10-23' }] },
+      error: /once/i,
+    },
+    {
+      name: 'transfer',
+      input: { members: [{ id: 'transfer', accountId: 'a1', date: '2026-10-24' }, { id: 'old', accountId: 'a1', date: '2026-10-23' }] },
+      error: /member|transaction/i,
+    },
+    {
+      name: 'income',
+      extraTransactions: [{ id: 'income-expense', account: 'a1', date: '2026-10-21', amount: 1000, payee: 'p1', category: 'income', notes: '' }],
+      input: { members: [{ id: 'income-expense', accountId: 'a1', date: '2026-10-21' }, { id: 'old', accountId: 'a1', date: '2026-10-23' }] },
+      error: /expense/i,
+    },
+    {
+      name: 'split transaction',
+      extraTransactions: [{ id: 'split', account: 'a1', date: '2026-10-21', amount: -1000, payee: 'p1', category: null, notes: '', subtransactions: [{ id: 'line', amount: -1000, category: 'c1' }] }],
+      input: { members: [{ id: 'split', accountId: 'a1', date: '2026-10-21' }, { id: 'old', accountId: 'a1', date: '2026-10-23' }] },
+      error: /split/i,
+    },
+    {
+      name: 'shared-debt transaction',
+      extraTransactions: [{ id: 'owed', account: 'owed-tia', date: '2026-10-21', amount: -500, payee: 'p1', category: 'c1', notes: '' }],
+      setup(api) {
+        api.getAccounts = async () => [{ id: 'a1', name: 'Visa', closed: false }, { id: 'owed-tia', name: 'Owed by Tia', closed: false }];
+      },
+      input: { members: [{ id: 'owed', accountId: 'owed-tia', date: '2026-10-21' }, { id: 'old', accountId: 'a1', date: '2026-10-23' }] },
+      error: /expense/i,
+    },
+    {
+      name: 'invalid category',
+      input: { categoryId: 'missing' },
+      error: /category/i,
+    },
+    {
+      name: 'income category',
+      input: { categoryId: 'income' },
+      error: /category/i,
+    },
+    {
+      name: 'fewer than two members',
+      input: { members: [{ id: 'old', accountId: 'a1', date: '2026-10-23' }] },
+      error: /transaction members/i,
+    },
+    {
+      name: 'more than fifty members',
+      input: { members: Array.from({ length: 51 }, (_, index) => ({ id: `row-${index}`, accountId: 'a1', date: '2026-10-23' })) },
+      error: /transaction members/i,
+    },
+    {
+      name: 'empty comment',
+      input: { comment: '   ' },
+      error: /comment/i,
+    },
+    {
+      name: 'overlong comment',
+      input: { comment: 'x'.repeat(1001) },
+      error: /comment/i,
+    },
+  ];
+
+  for (const scenario of cases) {
+    await t.test(scenario.name, async () => {
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'borton-actual-web-'));
+      const api = purchaseGroupApi(scenario.extraTransactions);
+      scenario.setup?.(api);
+      const web = createActualWeb({ api, dataDir: dir });
+      await assert.rejects(() => web.createPurchaseGroup(purchaseGroupInput(scenario.input)), scenario.error);
+      assert.deepEqual(api.writes, []);
+    });
+  }
+});
+
+test('rolls back earlier category changes when a later member update fails', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'borton-actual-web-'));
+  const api = purchaseGroupApi();
+  const updateTransaction = api.updateTransaction.bind(api);
+  api.updateTransaction = async (id, fields) => {
+    if (id === 'old-2' && fields.category === 'c2') throw new Error('category update failed');
+    return updateTransaction(id, fields);
+  };
+  const web = createActualWeb({ api, dataDir: dir });
+
+  await assert.rejects(() => web.createPurchaseGroup(purchaseGroupInput()), /category update failed/);
+
+  assert.deepEqual(api.writes, [
+    { id: 'old', fields: { category: 'c2' } },
+    { id: 'old-2', fields: { category: 'c1' } },
+    { id: 'old', fields: { category: 'c1' } },
+  ]);
+  assert.equal(api.transactions.find((row) => row.id === 'old').category, 'c1');
+  assert.equal(api.transactions.find((row) => row.id === 'old-2').category, 'c1');
+});
+
+test('ungroups without changing Actual categories or Notes', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'borton-actual-web-'));
+  const api = purchaseGroupApi();
+  api.transactions[0].notes = 'Keep this Actual note';
+  const web = createActualWeb({ api, dataDir: dir });
+  const { group } = await web.createPurchaseGroup(purchaseGroupInput());
+  const writesBeforeRemove = api.writes.length;
+
+  assert.deepEqual(await web.removePurchaseGroup({ id: group.id }), { status: 'complete', id: group.id });
+  assert.equal(api.writes.length, writesBeforeRemove);
+  assert.equal(api.transactions.find((row) => row.id === 'old').category, 'c2');
+  assert.equal(api.transactions.find((row) => row.id === 'old').notes, 'Keep this Actual note');
+  const rows = (await web.bootstrap()).transactions;
+  assert.equal(rows.some((row) => row.purchaseGroup), false);
+});
+
+test('rejects corrupt purchase-group metadata without overwriting it', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'borton-actual-web-'));
+  const file = path.join(dir, 'purchase-groups.json');
+  fs.writeFileSync(file, '{broken', { mode: 0o600 });
+  const web = createActualWeb({ api: purchaseGroupApi(), dataDir: dir });
+
+  await assert.rejects(() => web.bootstrap(), /group|JSON|metadata/i);
+  assert.equal(fs.readFileSync(file, 'utf8'), '{broken');
+});
+
+test('rejects a transaction that already belongs to a purchase group', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'borton-actual-web-'));
+  const api = purchaseGroupApi();
+  const web = createActualWeb({ api, dataDir: dir });
+  await web.createPurchaseGroup(purchaseGroupInput());
+  const writesBeforeRetry = api.writes.length;
+
+  await assert.rejects(() => web.createPurchaseGroup(purchaseGroupInput()), /already grouped/i);
+
+  assert.equal(api.writes.length, writesBeforeRetry);
+});
+
+test('rolls back category changes if Actual sync fails after updates', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'borton-actual-web-'));
+  const api = purchaseGroupApi();
+  const sync = api.sync.bind(api);
+  let calls = 0;
+  api.sync = async () => {
+    calls += 1;
+    if (calls === 2) throw new Error('Actual sync failed');
+    return sync();
+  };
+  const web = createActualWeb({ api, dataDir: dir });
+
+  await assert.rejects(() => web.createPurchaseGroup(purchaseGroupInput()), /Actual sync failed/);
+
+  assert.equal(api.transactions.find((row) => row.id === 'old').category, 'c1');
+  assert.equal(api.transactions.find((row) => row.id === 'old-2').category, 'c1');
+  assert.equal(fs.existsSync(path.join(dir, 'purchase-groups.json')), false);
+});
+
+test('reports when a failed category update cannot be fully rolled back', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'borton-actual-web-'));
+  const api = purchaseGroupApi();
+  const updateTransaction = api.updateTransaction.bind(api);
+  api.updateTransaction = async (id, fields) => {
+    if (id === 'old-2' && fields.category === 'c2') throw new Error('category update failed');
+    if (id === 'old' && fields.category === 'c1') throw new Error('rollback failed');
+    return updateTransaction(id, fields);
+  };
+  const web = createActualWeb({ api, dataDir: dir });
+
+  await assert.rejects(
+    () => web.createPurchaseGroup(purchaseGroupInput()),
+    (cause) => cause.statusCode === 500 && /rollback was incomplete.*rollback failed/i.test(cause.message),
+  );
+  assert.equal(api.transactions.find((row) => row.id === 'old').category, 'c2');
+  assert.equal(fs.existsSync(path.join(dir, 'purchase-groups.json')), false);
+});
