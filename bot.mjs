@@ -457,12 +457,12 @@ const agentGateway = createAiGateway({
   },
 });
 const GEMINI_TIMEOUT_MS = 60_000;
-async function geminiGenerate(parts, schema) {
+async function geminiGenerate(parts, schema, selectedModels = GEMINI_MODELS) {
   const body = { contents: [{ parts }], generationConfig: { responseMimeType: 'application/json', responseSchema: schema } };
   const signal = AbortSignal.timeout(GEMINI_TIMEOUT_MS);
   let failure = new Error('Gemini unavailable.');
   let retryDelay = 0;
-  for (const model of GEMINI_MODELS) {
+  for (const model of selectedModels) {
     if (signal.aborted) throw new RetryableError(`Gemini timed out after ${GEMINI_TIMEOUT_MS / 1000}s`);
     let r;
     try {
@@ -487,8 +487,28 @@ async function geminiGenerate(parts, schema) {
   }
   throw failure;
 }
+const telegramGateway = createAiGateway({
+  routes: {
+    receipt: cfg.ai?.routes?.receipt || GEMINI_MODELS.map((model) => ({ provider: 'gemini', model })),
+    text: cfg.ai?.routes?.text || [...(GROQ_KEY ? [{ provider: 'groq', model: process.env.GROQ_MODEL || cfg.groq?.model || 'openai/gpt-oss-20b' }] : []), ...GEMINI_MODELS.map((model) => ({ provider: 'gemini', model }))],
+    transcription: cfg.ai?.routes?.transcription || GEMINI_MODELS.map((model) => ({ provider: 'gemini', model })),
+  },
+  providers: {
+    gemini: {
+      receipt: ({ parts, schema }, model) => geminiGenerate(parts, schema, [model]),
+      text: ({ parts, schema }, model) => geminiGenerate(parts, schema, [model]),
+      transcription: ({ parts, schema }, model) => geminiGenerate(parts, schema, [model]),
+    },
+    groq: { text: async ({ parts }, model) => {
+      const response = await createGroqGenerate({ apiKey: GROQ_KEY, model })({ contents: [{ role: 'user', parts }], declarations: [], system: 'Return only the requested JSON object.', signal: AbortSignal.timeout(GEMINI_TIMEOUT_MS) });
+      const text = response.parts?.map((part) => part.text || '').join('').trim();
+      if (!text) throw new RetryableError('Groq returned an incomplete response.');
+      try { return JSON.parse(text); } catch { throw new Error('Groq returned invalid JSON.'); }
+    } },
+  },
+});
 async function extractReceipt(buf, mime) {
-  return createReceiptExtractor({ generate: geminiGenerate }).extractImage(buf, mime);
+  return createReceiptExtractor({ generate: (parts, schema) => telegramGateway.run('receipt', { parts, schema }) }).extractImage(buf, mime);
 }
 
 // ---------- Split helpers (person -> "Owed by {name}" account) ----------
@@ -657,7 +677,7 @@ const FREETEXT_SCHEMA = {
 async function geminiFreeText(text) {
   let o;
   try {
-    o = await geminiGenerate([{ text: `Determine whether this message logs a new expense (isExpense). For questions, commands, budget changes or other conversation, set isExpense=false and total=0. Otherwise extract the expense. Put only the store/payee name in "merchant" and purchased items in "items". Message: ${JSON.stringify(text)}` }], FREETEXT_SCHEMA);
+    o = await telegramGateway.run('text', { parts: [{ text: `Determine whether this message logs a new expense (isExpense). For questions, commands, budget changes or other conversation, set isExpense=false and total=0. Otherwise extract the expense. Put only the store/payee name in "merchant" and purchased items in "items". Message: ${JSON.stringify(text)}` }], schema: FREETEXT_SCHEMA });
   } catch (e) {
     if (currentMessage()) throw e; // Do not turn an unavailable model into a guessed expense.
     return null; // Keep the legacy regex fallback outside the durable message worker.
@@ -683,10 +703,11 @@ const VOICE_SCHEMA = { type: 'OBJECT', properties: { text: { type: 'STRING', des
 async function parseVoice(buf, mime) {
   let o;
   try {
-    o = await geminiGenerate(
-      [{ text: 'Transcribe this voice note verbatim into "text". If it logs a new expense, set isExpense=true and fill expense fields. Questions, instructions to change records or budgets, and general conversation have isExpense=false and total=0 even when amounts are mentioned. Only set split/paid if actually said.' },
+    o = await telegramGateway.run('transcription', {
+      parts: [{ text: 'Transcribe this voice note verbatim into "text". If it logs a new expense, set isExpense=true and fill expense fields. Questions, instructions to change records or budgets, and general conversation have isExpense=false and total=0 even when amounts are mentioned. Only set split/paid if actually said.' },
        { inlineData: { mimeType: mime, data: buf.toString('base64') } }],
-      VOICE_SCHEMA);
+      schema: VOICE_SCHEMA,
+    });
   } catch (e) {
     if (currentMessage()) throw e;
     return { transcript: '', ft: null };

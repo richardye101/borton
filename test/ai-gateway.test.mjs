@@ -45,3 +45,11 @@ test('keeps receipt images away from text-only providers', async () => {
   } });
   assert.deepEqual(await gateway.run('receipt', { image: Buffer.from('image') }), { provider: 'gemini', model: 'gemini-vision' });
 });
+
+test('falls back after a rate-limit error from a provider adapter', async () => {
+  const gateway = createAiGateway({ routes, providers: {
+    groq: { text: async () => { throw Error('Groq HTTP 429.'); } },
+    gemini: { text: async () => ({ provider: 'gemini' }) },
+  } });
+  assert.deepEqual(await gateway.run('text', {}), { provider: 'gemini' });
+});

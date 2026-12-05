@@ -40,9 +40,9 @@ await actualApi.init({ dataDir, serverURL: cfg.actual.serverURL, password });
 await actualApi.downloadBudget(cfg.actual.syncId);
 const models = [cfg.gemini?.model, ...(cfg.gemini?.fallbackModels || [])].filter(Boolean);
 const wait = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds));
-const generate = async (parts, responseSchema) => {
+const generate = async (parts, responseSchema, selectedModels = models) => {
   let last = new Error('Gemini is unavailable.');
-  for (const model of models) {
+  for (const model of selectedModels) {
     for (let attempt = 0; attempt < 2; attempt += 1) {
       try {
         const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-goog-api-key': process.env.GOOGLE_API_KEY }, body: JSON.stringify({ contents: [{ parts }], generationConfig: { responseMimeType: 'application/json', responseSchema } }), signal: AbortSignal.timeout(60_000) });
@@ -57,7 +57,7 @@ const generate = async (parts, responseSchema) => {
       } catch (error) { last = error; break; }
     }
   }
-  if (/Gemini HTTP 429/.test(last.message)) throw new Error('Receipt scanning is busy. Please try again in a minute.');
+  if (/Gemini HTTP 429/.test(last.message)) throw new RetryableError(last.message);
   throw last;
 };
 const aiRoutes = cfg.ai?.routes || {
@@ -67,9 +67,9 @@ const aiRoutes = cfg.ai?.routes || {
 };
 const gateway = createAiGateway({ routes: aiRoutes, providers: {
   gemini: {
-    receipt: ({ parts, responseSchema }) => generate(parts, responseSchema),
-    text: (request, model) => request.kind === 'agent' ? createGeminiGenerate({ apiKey: process.env.GOOGLE_API_KEY, models: [model] })(request.payload) : generate(request.parts, request.responseSchema),
-    transcription: ({ buffer, mime }) => createAudioTranscriber({ generate, maxBytes: web.maxAudioBytes || 5 * 1024 * 1024 }).transcribe(buffer, mime),
+    receipt: ({ parts, responseSchema }, model) => generate(parts, responseSchema, [model]),
+    text: (request, model) => request.kind === 'agent' ? createGeminiGenerate({ apiKey: process.env.GOOGLE_API_KEY, models: [model] })(request.payload) : generate(request.parts, request.responseSchema, [model]),
+    transcription: ({ buffer, mime }, model) => createAudioTranscriber({ generate: (parts, responseSchema) => generate(parts, responseSchema, [model]), maxBytes: web.maxAudioBytes || 5 * 1024 * 1024 }).transcribe(buffer, mime),
   },
   groq: {
     text: async (request, model) => {

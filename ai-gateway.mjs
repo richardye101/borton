@@ -10,7 +10,7 @@ export function createAiGateway({ routes = {}, providers = {} } = {}) {
         try { return await handler(request, route.model); }
         catch (error) {
           failure = error;
-          if (!(error instanceof RetryableError)) throw error;
+          if (!(error instanceof RetryableError) && !/\b(?:429|5\d\d)\b|connection unavailable|timed out/i.test(String(error?.message || ''))) throw error;
         }
       }
       throw failure || new Error(`No configured AI provider supports ${type}.`);
