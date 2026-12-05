@@ -428,6 +428,23 @@ export function createActualWeb({ api, dataDir, lockPath = path.join(dataDir, 'a
       }));
       return { period: range ? String(range) : 'all', start, end, totalCents: rows.reduce((total, row) => total + row.amountCents, 0), count: rows.length, byCategory: breakdown(rows, 'category', filters), byAccount: breakdown(rows, 'account', filters), byMonth, monthCategories };
     },
+    async categoryPlan({ month } = {}) {
+      if (!/^\d{4}-\d{2}$/.test(month || '')) throw error('Choose a valid budget month.');
+      await sync();
+      const [budget, rows] = await Promise.all([
+        api.getBudgetMonth(month),
+        transactions({ start: `${month}-01`, end: monthEnd(month), limit: 0 }),
+      ]);
+      const spent = new Map(rows.reduce((totals, row) => totals.set(row.categoryId, (totals.get(row.categoryId) || 0) + row.amountCents), new Map()));
+      const categories = (budget.categoryGroups || []).flatMap((group) => (group.categories || [])
+        .filter((category) => !category.is_income && !category.hidden)
+        .map((category) => {
+          const budgetedCents = Number(category.budgeted) || 0;
+          const spentCents = spent.get(category.id) || 0;
+          return { id: category.id, name: category.name, group: group.name || 'Uncategorized', budgetedCents, spentCents, remainingCents: budgetedCents - spentCents };
+        }));
+      return { month, categories: categories.sort((left, right) => left.group.localeCompare(right.group) || left.name.localeCompare(right.name)) };
+    },
     checkDuplicates: duplicateRows,
     async validateBatch({ rows }) { return { rows: await validateRows(rows) }; },
     importTransactions(rows = []) {

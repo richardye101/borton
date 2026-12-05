@@ -29,6 +29,15 @@ test('routes Accounts as a first-class page with live balance data', async () =>
   assert.match(app, /class="accounts-page"/);
 });
 
+test('routes Category Plan as a first-class page backed by Actual budgets', async () => {
+  assert.deepEqual(routeFromPath('/categories'), { view: 'categories', transactionId: '' });
+  assert.equal(pathForRoute('categories'), '/categories');
+  const app = await fs.readFile(new URL('../frontend/src/App.svelte', import.meta.url), 'utf8');
+  assert.match(app, /function loadCategoryPlan\(\)/);
+  assert.match(app, /\/api\/category-plan\?month=/);
+  assert.match(app, /class="category-plan-page"/);
+});
+
 test('routes an account to its dedicated detail page', () => {
   assert.deepEqual(routeFromPath('/accounts/cash-1'), { view: 'accounts', transactionId: '', accountId: 'cash-1' });
   assert.equal(pathForRoute('accounts', '', 'cash-1'), '/accounts/cash-1');
@@ -57,6 +66,13 @@ test('gives shared balances a proportional visual comparison', async () => {
 test('routes a transaction to its dedicated detail page', () => {
   assert.deepEqual(routeFromPath('/transactions/txn-42'), { view: 'transaction', transactionId: 'txn-42' });
   assert.equal(pathForRoute('transaction', 'txn-42'), '/transactions/txn-42');
+});
+
+test('explains a transaction split with its total and each recorded allocation', async () => {
+  const app = await fs.readFile(new URL('../frontend/src/App.svelte', import.meta.url), 'utf8');
+  assert.match(app, /function splitSharePercent\(share, totalCents\)/);
+  assert.match(app, /Shared total/);
+  assert.match(app, /Recorded allocation/);
 });
 
 test('opens a saved expense in its dedicated detail page', async () => {

@@ -40,6 +40,13 @@ test('exposes the current account balances without folding them into bootstrap',
   assert.deepEqual(await app.accounts(), { accounts: [{ id: 'cash', balanceCents: 41262 }] });
 });
 
+test('exposes a monthly category plan from Actual without budget mutations', async () => {
+  const actual = { async categoryPlan({ month }) { return { month, categories: [] }; } };
+  const app = createWebApplication({ actual, extractor: {} });
+
+  assert.deepEqual(await app.categoryPlan({ month: '2026-12' }), { month: '2026-12', categories: [] });
+});
+
 test('passes the visible screen context to Borton', async () => {
   const received = [];
   const app = createWebApplication({ actual: {}, extractor: {}, assistant: { async message(payload) { received.push(payload); return { text: 'Ready' }; } } });

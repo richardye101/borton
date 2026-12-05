@@ -140,6 +140,15 @@ test('issues an automatic session only to configured trusted WireGuard remotes',
   });
 });
 
+test('serves the authenticated category plan endpoint', async () => {
+  const auth = createWebAuth({ password: 'password', sessionSecret: 'secret secret secret secret' });
+  await withServer({ auth, app: { categoryPlan: async ({ month }) => ({ month, categories: [] }) }, staticDir: os.tmpdir(), allowedRemote: ['127.0.0.1'] }, async (port) => {
+    const login = await request(port, { method: 'POST', path: '/login', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ password: 'password' }) });
+    const cookie = login.headers['set-cookie'][0].split(';')[0];
+    assert.deepEqual(JSON.parse((await request(port, { path: '/api/category-plan?month=2026-12', headers: { cookie } })).body), { month: '2026-12', categories: [] });
+  });
+});
+
 test('shuts down despite an in-flight authenticated request', async () => {
   const staticDir = fs.mkdtempSync(path.join(os.tmpdir(), 'borton-web-'));
   fs.writeFileSync(path.join(staticDir, 'index.html'), '<main>Borton</main>');

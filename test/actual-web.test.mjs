@@ -73,6 +73,18 @@ test('lists open accounts with their current Actual balances', async () => {
   });
 });
 
+test('returns a monthly category plan from Actual budgeted amounts and ledger spending', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'borton-actual-web-'));
+  const api = fakeActual();
+  api.getBudgetMonth = async (month) => ({ categoryGroups: [{ id: 'g1', name: 'Living', categories: [{ id: 'c1', name: 'Groceries', budgeted: 2000 }] }] });
+  const web = createActualWeb({ api, dataDir: dir, now: () => Date.parse('2026-10-24T12:00:00Z') });
+
+  assert.deepEqual(await web.categoryPlan({ month: '2026-10' }), {
+    month: '2026-10',
+    categories: [{ id: 'c1', name: 'Groceries', group: 'Living', budgetedCents: 2000, spentCents: 1434, remainingCents: 566 }],
+  });
+});
+
 test('imports Plaid rows idempotently and only changes unreconciled amount details', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'borton-actual-web-'));
   const api = fakeActual([{ id: 'plaid-old', account: 'a1', date: '2026-11-05', amount: -100, payee: 'p1', category: 'c1', notes: 'kept', imported_id: 'plaid-1', reconciled: false }]);

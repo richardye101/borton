@@ -43,7 +43,7 @@ const allowed = (remote, rule) => {
   });
 };
 const safeStaticPath = (pathname) => {
-  if (pathname === '/' || /^\/(?:home|summary|shared|connections|reviews|add|check)$/.test(pathname) || /^\/home\/transactions\/[^/]+$/.test(pathname)) return 'index.html';
+  if (pathname === '/' || /^\/(?:home|summary|categories|shared|accounts|connections|reviews|add|check)$/.test(pathname) || /^\/(?:home\/transactions|transactions|accounts)\/[^/]+$/.test(pathname)) return 'index.html';
   return pathname.startsWith('/') && !pathname.includes('..') ? pathname.slice(1) : null;
 };
 
@@ -58,6 +58,7 @@ export function createWebServer({ auth, app = {}, staticDir, allowedRemote = [],
     'POST /api/purchase-groups': 'createPurchaseGroup',
     'POST /api/purchase-groups/remove': 'removePurchaseGroup',
     'GET /api/summary': 'summary',
+    'GET /api/category-plan': 'categoryPlan',
     'GET /api/shared': 'shared',
     'POST /api/duplicates': 'duplicates',
     'POST /api/extract': 'extract',

@@ -42,6 +42,9 @@
   let hideAmounts = false;
   let summaryPeriod = '90';
   let summaryData = null;
+  let categoryPlanData = null;
+  let categoryPlanError = '';
+  let categoryPlanMonth = today().slice(0, 7);
   let sharedData = null;
   let accountsData = null;
   let accountsError = '';
@@ -220,6 +223,8 @@
   function monthLongLabel(month) { return new Intl.DateTimeFormat('en-CA', { month: 'long', year: 'numeric' }).format(new Date(`${month}-15T12:00:00Z`)); }
   function periodLabel(period) { return period === 'all' ? 'All time' : period === '365' ? 'Last 12 months' : `Last ${period} days`; }
   function categoryColor(row) { return categoryColorMap.get(row.id) || '#7e89bb'; }
+  function categoryPlanPercent(row) { return row.budgetedCents > 0 ? Math.min(100, Math.round((row.spentCents / row.budgetedCents) * 100)) : 0; }
+  function splitSharePercent(share, totalCents) { return totalCents > 0 ? Math.round((Math.abs(share.amountCents) / totalCents) * 100) : 0; }
 
   function today() {
     const parts = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Toronto', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date());
@@ -280,6 +285,7 @@
     if (next === 'home') { if (transactionId) await openTransaction(transactionId); await loadHomeReviews(); }
     if (next === 'transaction') await loadTransactionDetail(transactionId);
     if (next === 'summary') await loadSummary();
+    if (next === 'categories') await loadCategoryPlan();
     if (next === 'shared') await loadShared();
     if (next === 'accounts') { if (accountId) await loadAccountDetail(accountId); else await loadAccounts(); }
     if (next === 'connections') await loadPlaid();
@@ -313,6 +319,13 @@
     accountsError = '';
     try { accountsData = await request('/api/accounts', { csrf }); }
     catch (error) { accountsError = error.message || 'Could not load accounts.'; }
+  }
+
+  async function loadCategoryPlan() {
+    categoryPlanError = '';
+    categoryPlanData = null;
+    try { categoryPlanData = await request(`/api/category-plan?month=${encodeURIComponent(categoryPlanMonth)}`, { csrf }); }
+    catch (error) { categoryPlanError = error.message || 'Could not load the category plan.'; }
   }
 
   async function loadAccountDetail(accountId) {
@@ -933,6 +946,7 @@
     <aside class="workspace-nav"><h1>Borton</h1><small>Synced {new Date(boot.syncedAt).toLocaleTimeString()}</small><nav aria-label="Main navigation"><span class="nav-heading">View</span><a href={pathForRoute('home')} class:active={view === 'home'} aria-current={view === 'home' ? 'page' : undefined} on:click={(event) => navigate(event, 'home')}>Home</a><a href={pathForRoute('summary')} class:active={view === 'summary'} aria-current={view === 'summary' ? 'page' : undefined} on:click={(event) => navigate(event, 'summary')}>Summary</a><a href={pathForRoute('accounts')} class:active={view === 'accounts'} aria-current={view === 'accounts' ? 'page' : undefined} on:click={(event) => navigate(event, 'accounts')}>Accounts</a><a href={pathForRoute('shared')} class:active={view === 'shared'} aria-current={view === 'shared' ? 'page' : undefined} on:click={(event) => navigate(event, 'shared')}>Shared</a><a href={pathForRoute('reviews')} class:active={view === 'reviews'} aria-current={view === 'reviews' ? 'page' : undefined} on:click={(event) => navigate(event, 'reviews')}>Reviews</a><a href={pathForRoute('connections')} class:active={view === 'connections'} aria-current={view === 'connections' ? 'page' : undefined} on:click={(event) => navigate(event, 'connections')}>Connections</a><span class="nav-heading">Actions</span><button class="nav-action" class:active={view === 'add'} on:click={addExpenseInChat}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span>Add expense</span></button><button class="nav-action" class:active={view === 'check'} on:click={() => show('check')}><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6"/><path d="m16 16 4 4"/></svg><span>Check an expense</span></button></nav></aside>
     <section class="main"><header><nav class="mobile-nav" aria-label="Main navigation"><a href={pathForRoute('home')} class:active={view === 'home'} aria-current={view === 'home' ? 'page' : undefined} on:click={(event) => navigate(event, 'home')}>Home</a><a href={pathForRoute('summary')} class:active={view === 'summary'} aria-current={view === 'summary' ? 'page' : undefined} on:click={(event) => navigate(event, 'summary')}>Summary</a><a href={pathForRoute('accounts')} class:active={view === 'accounts'} aria-current={view === 'accounts' ? 'page' : undefined} on:click={(event) => navigate(event, 'accounts')}>Accounts</a><a href={pathForRoute('shared')} class:active={view === 'shared'} aria-current={view === 'shared' ? 'page' : undefined} on:click={(event) => navigate(event, 'shared')}>Shared</a><a href={pathForRoute('reviews')} class:active={view === 'reviews'} aria-current={view === 'reviews' ? 'page' : undefined} on:click={(event) => navigate(event, 'reviews')}>Reviews</a><a href={pathForRoute('connections')} class:active={view === 'connections'} aria-current={view === 'connections' ? 'page' : undefined} on:click={(event) => navigate(event, 'connections')}>Connections</a></nav><div class="header-actions"><button class="logout-button" on:click={logout}>Log out</button><button class="queue-trigger" on:click={() => openChat('queue')} aria-label="Open message activity" title="Message activity"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6h14M5 12h14M5 18h9"/></svg></button><button class="chat-trigger" on:click={() => openChat('chat')} aria-label="Open chat" title="Chat"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11.5a7.5 7.5 0 0 1-8 7.5 8.6 8.6 0 0 1-3.2-.6L4 20l1.5-4.1A7.2 7.2 0 0 1 4 11.5 7.5 7.5 0 0 1 12 4a7.5 7.5 0 0 1 8 7.5Z"/><path d="M8 12h.01M12 12h.01M16 12h.01"/></svg></button></div></header>
 
+      <div class="category-plan-link"><a href={pathForRoute('categories')} class:active={view === 'categories'} aria-current={view === 'categories' ? 'page' : undefined} on:click={(event) => navigate(event, 'categories')}>Category plan</a></div>
       {#if view === 'home'}
         {#if homeReviewError}<output class="error">{homeReviewError}</output>{/if}
         {#if homeReviewTotal}
@@ -1162,10 +1176,10 @@
               <div><dt>Note</dt><dd>{transactionDetail.note || 'No note'}</dd></div>
             </dl>
             {#if transactionDetail.splitDetails?.length}
+              {@const sharedTotal = transactionDetail.splitDetails.reduce((total, share) => total + Math.abs(share.amountCents), 0)}
               <section class="transaction-detail-split">
-                <h3>Shared split</h3>
-                <p class="muted">Each share remains connected to this expense.</p>
-                <ol>{#each transactionDetail.splitDetails as share}<li><span>{share.person}</span><strong>{money(Math.abs(share.amountCents))}</strong></li>{/each}</ol>
+                <div class="transaction-detail-split-heading"><div><h3>Shared split</h3><p class="muted">Recorded allocation for this expense.</p></div><div><span>Shared total</span><strong>{money(sharedTotal)}</strong></div></div>
+                <ol>{#each transactionDetail.splitDetails as share}<li><div><strong>{share.person}</strong><small>Recorded allocation · {splitSharePercent(share, sharedTotal)}% of shared total</small></div><strong>{money(Math.abs(share.amountCents))}</strong></li>{/each}</ol>
               </section>
             {/if}
             <button on:click={() => { editTransaction(transactionDetail); show('home', { transactionId: transactionDetail.id }); }}>Edit expense</button>
@@ -1173,6 +1187,32 @@
             <output class="error">{transactionDetailError}</output>
           {:else}
             <p class="muted">Loading transaction…</p>
+          {/if}
+        </section>
+      {:else if view === 'categories'}
+        <section class="category-plan-page">
+          <div class="category-plan-heading">
+            <div><span class="eyebrow">Category plan</span><h2>Plan and spending</h2><p class="muted">Budgeted in Actual, with this month’s Borton expenses beside it.</p></div>
+            <label>Month<input bind:value={categoryPlanMonth} type="month" on:change={loadCategoryPlan}></label>
+          </div>
+          {#if categoryPlanError}
+            <output class="error">{categoryPlanError}</output>
+          {:else if categoryPlanData}
+            <div class="category-plan-key"><span><i class="plan-budgeted"></i>Spent</span><span><i class="plan-remaining"></i>Remaining</span><small>Read-only — edit your plan in Actual.</small></div>
+            <div class="category-plan-list">
+              {#each categoryPlanData.categories as row (row.id)}
+                {@const percent = categoryPlanPercent(row)}
+                <article class:over-plan={row.remainingCents < 0}>
+                  <div class="category-plan-name"><span>{row.group}</span><h3>{row.name}</h3></div>
+                  <div class="category-plan-bar" aria-label={`${row.name}: ${money(row.spentCents)} spent of ${money(row.budgetedCents)}`}><i class="plan-budgeted" style={`width:${percent}%`}></i></div>
+                  <div class="category-plan-amounts"><span><small>Budgeted</small><strong>{money(row.budgetedCents)}</strong></span><span><small>Spent</small><strong>{money(row.spentCents)}</strong></span><span><small>{row.remainingCents < 0 ? 'Over plan' : 'Remaining'}</small><strong class:negative={row.remainingCents < 0}>{money(Math.abs(row.remainingCents))}</strong></span></div>
+                </article>
+              {:else}
+                <p class="muted">No active expense categories for this month.</p>
+              {/each}
+            </div>
+          {:else}
+            <p class="muted">Loading category plan…</p>
           {/if}
         </section>
       {:else if view === 'summary'}

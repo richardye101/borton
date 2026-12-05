@@ -1,4 +1,4 @@
-const views = new Set(['home', 'summary', 'shared', 'accounts', 'connections', 'reviews', 'add', 'check', 'transaction']);
+const views = new Set(['home', 'summary', 'categories', 'shared', 'accounts', 'connections', 'reviews', 'add', 'check', 'transaction']);
 
 export function isUnmodifiedPrimaryClick(event) {
   return event.button === 0 && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey;
