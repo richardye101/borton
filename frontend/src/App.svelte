@@ -110,6 +110,7 @@
   let splitPerson = '';
   let splitMode = 'equal';
   let splitShares = [{ person: '', value: '' }];
+  let splitItems = [];
   let detailLoadVersion = 0;
   const summaryCache = createSummaryCache();
   async function loadHomeReviews(offset = 0, { append = false, limit = HOME_REVIEW_PAGE_SIZE } = {}) {
@@ -608,6 +609,7 @@
     splitMode = 'equal';
     splitPerson = owner;
     splitShares = [{ person: owner, value: '' }];
+    splitItems = [];
     editError = '';
   }
 
@@ -616,6 +618,7 @@
     splitPerson = '';
     splitMode = 'equal';
     splitShares = [{ person: '', value: '' }];
+    splitItems = [];
   }
 
   function addSplitPerson() {
@@ -624,6 +627,17 @@
 
   function removeSplitPerson(index) {
     splitShares = splitShares.filter((_, current) => current !== index);
+  }
+
+  function addSplitItem() { splitItems = [...splitItems, { label: '', amount: '', shares: [{ person: '', amount: '' }] }]; }
+  function removeSplitItem(index) { splitItems = splitItems.filter((_, current) => current !== index); }
+  function addSplitItemShare(index) { splitItems[index].shares = [...splitItems[index].shares, { person: '', amount: '' }]; splitItems = [...splitItems]; }
+  function removeSplitItemShare(itemIndex, shareIndex) { splitItems[itemIndex].shares = splitItems[itemIndex].shares.filter((_, current) => current !== shareIndex); splitItems = [...splitItems]; }
+  function itemSplitPayload() {
+    return splitItems.map((item) => ({
+      label: item.label.trim(), amountCents: Math.round(Number(item.amount) * 100),
+      shares: item.shares.map((share) => ({ person: share.person.trim(), amountCents: Math.round(Number(share.amount) * 100) })),
+    }));
   }
 
   function splitPreview() {
@@ -733,14 +747,17 @@
 
   async function saveSplit() {
     const owner = splitOwner();
+    const items = splitItems.length ? itemSplitPayload() : null;
+    if (items && owner) { editError = 'Itemized splits are available for expenses paid from your own account.'; return; }
+    if (items && items.some((item) => !item.label || !Number.isSafeInteger(item.amountCents) || item.amountCents <= 0 || item.shares.some((share) => !share.person || !Number.isSafeInteger(share.amountCents) || share.amountCents <= 0))) { editError = 'Enter a name, amount, and person share for every item.'; return; }
     const shares = owner ? [{ person: owner, value: splitShares[0]?.value || '' }] : splitShares.map((share) => ({ person: share.person.trim(), value: share.value }));
-    if (!owner && shares.some((share) => !share.person)) { editError = 'Enter a person for every share.'; return; }
+    if (!items && !owner && shares.some((share) => !share.person)) { editError = 'Enter a person for every share.'; return; }
     const preview = splitPreview();
-    if (!preview || preview.yourCents <= 0 || (!owner && preview.ownCents <= 0)) { editError = owner ? 'Enter your share.' : 'Leave an amount for your share.'; return; }
+    if (!items && (!preview || preview.yourCents <= 0 || (!owner && preview.ownCents <= 0))) { editError = owner ? 'Enter your share.' : 'Leave an amount for your share.'; return; }
     const saved = await saveEdit({ refresh: false, notice: false, keepSplit: true });
     if (!saved) return;
     try {
-      const result = await request('/api/transactions/split', { csrf, method: 'POST', body: { id: saved.id, date: saved.date, accountId: saved.accountId, mode: splitMode, shares } });
+      const result = await request('/api/transactions/split', { csrf, method: 'POST', body: { id: saved.id, date: saved.date, accountId: saved.accountId, ...(items ? { items } : { mode: splitMode, shares }) } });
       summaryCache.clear();
       await refreshTransactionsAfterEdit(saved.source);
       const names = (result.shares || [{ person: result.person }]).map((share) => share.person).filter(Boolean).join(', ') || 'your contact';
@@ -1117,7 +1134,7 @@
                     <td colspan="7">
                       <div>
                         <strong>{splitDirection()}</strong>
-                        <div class="split-mode" role="group" aria-label="Split method">
+                        {#if !splitItems.length}<div class="split-mode" role="group" aria-label="Split method">
                           <button class:pressed={splitMode === 'equal'} class="secondary" on:click={() => splitMode = 'equal'}>Equal</button>
                           <button class:pressed={splitMode === 'amount'} class="secondary" on:click={() => splitMode = 'amount'}>$</button>
                           <button class:pressed={splitMode === 'percent'} class="secondary" on:click={() => splitMode = 'percent'}>%</button>
@@ -1137,13 +1154,21 @@
                             {/each}
                             <button class="secondary split-add" on:click={addSplitPerson}>+ Person</button>
                           </div>
+                        {/if}{/if}
+                        {#if !splitOwner() && !splitItems.length}
+                          <button class="secondary split-items-trigger" on:click={addSplitItem}>Split by items</button>
+                        {:else if splitItems.length}
+                          <button class="secondary split-items-trigger" on:click={() => splitItems = []}>Use person-level split</button>
                         {/if}
-                        {#if preview}<small>You: {money(preview.yourCents)}</small>{/if}
+                        {#if preview && !splitItems.length}<small>You: {money(preview.yourCents)}</small>{/if}
                         <small>Use ✓ to save</small>
                         <button class="secondary" on:click={cancelSplit} aria-label="Cancel split">Cancel split</button>
                       </div>
                     </td>
                   </tr>
+                {/if}
+                {#if splittingId === row.id && splitItems.length}
+                  <tr class="split-items"><td colspan="7"><section><header><div><strong>Item allocations</strong><small>Each item can be shared with more than one person. Your remainder stays yours.</small></div><button class="secondary" on:click={addSplitItem}>Add item</button></header>{#each splitItems as item, itemIndex}<article><div class="split-item-core"><input bind:value={item.label} placeholder="Item" aria-label="Item name"><input bind:value={item.amount} inputmode="decimal" placeholder="0.00" aria-label="Item amount"></div><div class="split-item-shares">{#each item.shares as share, shareIndex}<div><input bind:value={share.person} placeholder="Person" aria-label="Person sharing {item.label || 'item'}"><input bind:value={share.amount} inputmode="decimal" placeholder="0.00" aria-label="Their share of {item.label || 'item'}">{#if item.shares.length > 1}<button class="secondary" on:click={() => removeSplitItemShare(itemIndex, shareIndex)} aria-label="Remove item share">×</button>{/if}</div>{/each}<button class="secondary" on:click={() => addSplitItemShare(itemIndex)}>+ Person</button></div><button class="secondary split-item-remove" on:click={() => removeSplitItem(itemIndex)}>Remove item</button></article>{/each}</section></td></tr>
                 {/if}
                 {#if splitSummary(row) && editingId !== row.id}
                   {@const sharing = splitSummary(row)}
@@ -1180,6 +1205,12 @@
               <section class="transaction-detail-split">
                 <div class="transaction-detail-split-heading"><div><h3>Shared split</h3><p class="muted">Recorded allocation for this expense.</p></div><div><span>Shared total</span><strong>{money(sharedTotal)}</strong></div></div>
                 <ol>{#each transactionDetail.splitDetails as share}<li><div><strong>{share.person}</strong><small>Recorded allocation · {splitSharePercent(share, sharedTotal)}% of shared total</small></div><strong>{money(Math.abs(share.amountCents))}</strong></li>{/each}</ol>
+              </section>
+            {/if}
+            {#if transactionDetail.itemSplit?.items?.length}
+              <section class="transaction-item-split">
+                <div><h3>Item breakdown</h3><p class="muted">The item allocation behind this shared expense.</p></div>
+                <ol>{#each transactionDetail.itemSplit.items as item}{@const sharedCents = item.shares.reduce((total, share) => total + share.amountCents, 0)}<li><div><strong>{item.label}</strong><small>{#each item.shares as share, index}{index ? ' · ' : ''}{share.person} {money(share.amountCents)}{/each}{#if item.amountCents > sharedCents} · You {money(item.amountCents - sharedCents)}{/if}</small></div><strong>{money(item.amountCents)}</strong></li>{/each}</ol>
               </section>
             {/if}
             <button on:click={() => { editTransaction(transactionDetail); show('home', { transactionId: transactionDetail.id }); }}>Edit expense</button>

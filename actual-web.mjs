@@ -148,6 +148,46 @@ export function createActualWeb({ api, dataDir, lockPath = path.join(dataDir, 'a
       return purchaseGroup ? { ...row, purchaseGroup } : row;
     });
   };
+  const itemSplitsPath = path.join(dataDir, 'item-splits.json');
+  const itemSplitError = () => error('Unreadable item allocations; preserve the file before recovery.', 500);
+  const cleanItemSplit = (items, totalCents) => {
+    if (!Array.isArray(items) || !items.length || items.length > 50) throw error('Add between 1 and 50 items.');
+    const cleaned = items.map((item) => {
+      const label = String(item?.label || '').trim();
+      const amountCents = Number(item?.amountCents);
+      if (!label || label.length > 160 || !Number.isSafeInteger(amountCents) || amountCents <= 0 || !Array.isArray(item?.shares) || item.shares.length > 20) throw error('Enter a name, amount, and valid shares for every item.');
+      const shares = item.shares.map((share) => ({ person: String(share?.person || '').trim(), amountCents: Number(share?.amountCents) })).filter((share) => share.person || share.amountCents);
+      if (shares.some((share) => !share.person || share.person.length > 80 || !Number.isSafeInteger(share.amountCents) || share.amountCents <= 0) || new Set(shares.map((share) => share.person.toLowerCase())).size !== shares.length || shares.reduce((sum, share) => sum + share.amountCents, 0) > amountCents) throw error('Item shares cannot exceed the item amount.');
+      return { label, amountCents, shares };
+    });
+    if (cleaned.reduce((sum, item) => sum + item.amountCents, 0) !== totalCents) throw error('Item amounts must equal the expense total.');
+    return { items: cleaned };
+  };
+  const readItemSplits = () => {
+    if (!fs.existsSync(itemSplitsPath)) return { version: 1, splits: [] };
+    let state;
+    try { state = JSON.parse(fs.readFileSync(itemSplitsPath, 'utf8')); }
+    catch { throw itemSplitError(); }
+    if (state?.version !== 1 || !Array.isArray(state.splits)) throw itemSplitError();
+    const transactionIds = new Set();
+    for (const split of state.splits) {
+      if (typeof split?.transactionId !== 'string' || !split.transactionId || transactionIds.has(split.transactionId)) throw itemSplitError();
+      transactionIds.add(split.transactionId);
+      try { cleanItemSplit(split.items, split.items.reduce((sum, item) => sum + Number(item?.amountCents || 0), 0)); }
+      catch { throw itemSplitError(); }
+    }
+    return state;
+  };
+  const writeItemSplits = (state) => {
+    const temporary = `${itemSplitsPath}.tmp`; const fd = fs.openSync(temporary, 'w', 0o600);
+    try { fs.fchmodSync(fd, 0o600); fs.writeFileSync(fd, JSON.stringify(state)); fs.fsyncSync(fd); }
+    finally { fs.closeSync(fd); }
+    fs.renameSync(temporary, itemSplitsPath);
+  };
+  const rowsWithItemSplits = (rows) => {
+    const splits = new Map(readItemSplits().splits.map((split) => [split.transactionId, { items: split.items }]));
+    return rows.map((row) => splits.has(row.id) ? { ...row, itemSplit: splits.get(row.id) } : row);
+  };
   async function maps() {
     const [allAccounts, visible, hidden, payeeRows] = await Promise.all([api.getAccounts(), api.getCategories(), api.getCategories({ hidden: true }), api.getPayees()]);
     const accounts = new Map(allAccounts.map((row) => [row.id, row]));
@@ -204,7 +244,7 @@ export function createActualWeb({ api, dataDir, lockPath = path.join(dataDir, 'a
     const startAt = Math.max(Number(offset) || 0, 0);
     const requestedLimit = Number(limit);
     const page = requestedLimit === 0 ? filtered.slice(startAt) : filtered.slice(startAt, startAt + Math.min(requestedLimit || 50, 5000));
-    const grouped = rowsWithPurchaseGroups(page);
+    const grouped = rowsWithItemSplits(rowsWithPurchaseGroups(page));
     return paged ? { rows: grouped, total: filtered.length } : grouped;
   }
   const breakdown = (rows, field, filters) => [...rows.reduce((groups, row) => {
@@ -239,7 +279,7 @@ export function createActualWeb({ api, dataDir, lockPath = path.join(dataDir, 'a
     const operationId = input.operationId == null ? implicitOperationId('split', JSON.stringify([accountId, id])) : validOperationId(input.operationId);
     const hasCategory = Object.hasOwn(input, 'categoryId');
     const hasNote = Object.hasOwn(input, 'note');
-    const request = { id, accountId, date, person: person || null, mode, shares: shares || null, hasCategory, categoryId: hasCategory ? input.categoryId : null, hasNote, note: hasNote ? input.note : null };
+    const request = { id, accountId, date, person: person || null, mode, shares: shares || null, items: input.items || null, hasCategory, categoryId: hasCategory ? input.categoryId : null, hasNote, note: hasNote ? input.note : null };
     const operation = beginOperation(operationId, 'split', request);
     if (operation.result) return operation.result;
     await sync();
@@ -258,21 +298,25 @@ export function createActualWeb({ api, dataDir, lockPath = path.join(dataDir, 'a
       const sourceCategoryId = hasCategory ? category.id : raw.category || childCategories[0] || null;
       const note = hasNote ? String(input.note ?? '').trim() : String(raw.notes || '');
       const amountCents = Math.abs(raw.amount);
-      const entries = Array.isArray(shares) && shares.length ? shares : person ? [{ person, value: null }] : [];
+      const itemSplit = input.items == null ? null : cleanItemSplit(input.items, amountCents);
+      if (itemSplit && owner) throw error('Itemized splits need an expense paid from your own account.');
+      const itemShares = itemSplit ? [...itemSplit.items.flatMap((item) => item.shares).reduce((totals, share) => totals.set(share.person.toLowerCase(), { person: share.person, value: (totals.get(share.person.toLowerCase())?.value || 0) + share.amountCents / 100 }), new Map()).values()] : [];
+      const entries = itemSplit ? itemShares : Array.isArray(shares) && shares.length ? shares : person ? [{ person, value: null }] : [];
+      const allocationMode = itemSplit ? 'amount' : mode;
       const namedShares = entries.map((entry) => ({ person: String(entry?.person || '').trim(), value: entry?.value })).filter((entry) => entry.person);
       const shareCents = (value) => {
         const number = Number(value);
         if (!Number.isFinite(number) || number <= 0) throw error('Enter a positive share for each person.');
-        return mode === 'amount' ? Math.round(number * 100) : Math.round(amountCents * number / 100);
+        return allocationMode === 'amount' ? Math.round(number * 100) : Math.round(amountCents * number / 100);
       };
       const resolveAmounts = (people, includeYou) => {
         if (!people.length || people.length > 20 || new Set(people.map((entry) => entry.person.toLowerCase())).size !== people.length) throw error('Give each split a unique person.');
-        if (mode === 'equal') {
+        if (allocationMode === 'equal') {
           const each = Math.round(amountCents / (people.length + (includeYou ? 1 : 0)));
           return people.map((entry) => ({ ...entry, amountCents: each }));
         }
         return people.map((entry) => {
-          if (mode === 'percent' && Number(entry.value) > 100) throw error('A percentage cannot exceed 100%.');
+          if (allocationMode === 'percent' && Number(entry.value) > 100) throw error('A percentage cannot exceed 100%.');
           return { ...entry, amountCents: shareCents(entry.value) };
         });
       };
@@ -281,7 +325,7 @@ export function createActualWeb({ api, dataDir, lockPath = path.join(dataDir, 'a
       let mainRow; let result;
       if (owner) {
         const selected = entries[0] || { value: null };
-        const myShareCents = mode === 'equal' ? Math.round(amountCents / 2) : shareCents(selected.value);
+        const myShareCents = allocationMode === 'equal' ? Math.round(amountCents / 2) : shareCents(selected.value);
         if (myShareCents > amountCents) throw error('Your share cannot exceed the transaction total.');
         const { account: debtAccount } = await owedAccount(owner);
         mainRow = { account: accountId, date: String(raw.date), amount: -amountCents, payee: raw.payee, notes: [note, `${owner} paid`].filter(Boolean).join(' · '), category: sourceCategoryId, cleared: !!raw.cleared, reconciled: !!raw.reconciled, imported_id: importedId };
@@ -305,7 +349,7 @@ export function createActualWeb({ api, dataDir, lockPath = path.join(dataDir, 'a
         ] };
         result = { direction: 'they_owe_you', person: resolved[0]?.person || '', shares: resolved.map(({ person: name, account: accountName, amountCents: value }) => ({ person: name, account: accountName, amountCents: value })) };
       }
-      plan = { sourceId: id, accountId, date: String(raw.date), importedId, mainRow, debtRows, result };
+      plan = { sourceId: id, accountId, date: String(raw.date), importedId, mainRow, debtRows, result, itemSplit };
       saveOperation(operationId, 'split', { plan, stage: 'planned' });
     }
     const findMain = async () => (await api.getTransactions(plan.accountId, '1900-01-01', '2099-12-31')).find((row) => row.imported_id === plan.importedId && row.id !== plan.sourceId);
@@ -337,6 +381,11 @@ export function createActualWeb({ api, dataDir, lockPath = path.join(dataDir, 'a
     await api.sync(); lastSync = now();
     main = await findMain();
     if (!main) throw error('Could not find the replacement transaction.');
+    if (plan.itemSplit) {
+      const state = readItemSplits();
+      state.splits = [...state.splits.filter((split) => split.transactionId !== main.id), { transactionId: main.id, ...plan.itemSplit }];
+      writeItemSplits(state);
+    }
     const completed = { status: 'complete', transactionId: main.id, ...plan.result };
     saveOperation(operationId, 'split', { status: 'complete', result: completed });
     return completed;

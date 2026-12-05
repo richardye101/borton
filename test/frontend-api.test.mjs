@@ -75,6 +75,14 @@ test('explains a transaction split with its total and each recorded allocation',
   assert.match(app, /Recorded allocation/);
 });
 
+test('offers item-level allocation fields when creating a shared expense', async () => {
+  const app = await fs.readFile(new URL('../frontend/src/App.svelte', import.meta.url), 'utf8');
+  assert.match(app, /let splitItems =/);
+  assert.match(app, /function addSplitItem\(\)/);
+  assert.match(app, /class="split-items"/);
+  assert.match(app, /const items = splitItems\.length \? itemSplitPayload\(\) : null/);
+});
+
 test('opens a saved expense in its dedicated detail page', async () => {
   const app = await fs.readFile(new URL('../frontend/src/App.svelte', import.meta.url), 'utf8');
   assert.match(app, /function viewSavedTransaction\(\)[\s\S]*show\('transaction', \{ transactionId: editNotice\.transactionId \}\)/);
