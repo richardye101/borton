@@ -46,6 +46,13 @@ test('keeps Reviews actions out of the title area', async () => {
   assert.match(app, /class="reviews-tools"/);
 });
 
+test('shows the signed-in account and version in the desktop sidebar', async () => {
+  const app = await fs.readFile(new URL('../frontend/src/App.svelte', import.meta.url), 'utf8');
+  assert.match(app, /class="sidebar-account"/);
+  assert.match(app, />Richard</);
+  assert.match(app, /import \{ version as appVersion \} from '\.\.\/\.\.\/package\.json'/);
+});
+
 test('opens a completed review’s matched Actual transaction and exposes its details', async () => {
   const app = await fs.readFile(new URL('../frontend/src/App.svelte', import.meta.url), 'utf8');
   assert.match(app, /function matchedReviewTransactionId/);
@@ -105,7 +112,7 @@ test('lets the completed Reviews view audit and display verified historical impo
 
 test('renders the desktop sidebar navigation', async () => {
   const app = await fs.readFile(new URL('../frontend/src/App.svelte', import.meta.url), 'utf8');
-  assert.match(app, /<aside><h1>Borton<\/h1>/);
+  assert.match(app, /<aside class="sidebar">/);
   assert.match(app, /class:active=\{view === 'reviews'\}/);
   assert.match(app, /<span>Add expense<\/span>/);
 });
