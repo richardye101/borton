@@ -29,6 +29,11 @@ test('routes a transaction to its dedicated detail page', () => {
   assert.deepEqual(routeFromPath('/transactions/txn-42'), { view: 'transaction', transactionId: 'txn-42' });
   assert.equal(pathForRoute('transaction', 'txn-42'), '/transactions/txn-42');
 });
+
+test('opens a saved expense in its dedicated detail page', async () => {
+  const app = await fs.readFile(new URL('../frontend/src/App.svelte', import.meta.url), 'utf8');
+  assert.match(app, /function viewSavedTransaction\(\)[\s\S]*show\('transaction', \{ transactionId: editNotice\.transactionId \}\)/);
+});
 test('uses SPA navigation only for unmodified primary clicks', () => {
   assert.equal(typeof router.isUnmodifiedPrimaryClick, 'function');
   assert.equal(router.isUnmodifiedPrimaryClick({ button: 0 }), true);

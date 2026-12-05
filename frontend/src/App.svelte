@@ -575,7 +575,7 @@
 
   function viewSavedTransaction() {
     if (!editNotice?.transactionId) return;
-    show('home', { transactionId: editNotice.transactionId });
+    show('transaction', { transactionId: editNotice.transactionId });
     editNotice = null;
   }
 
