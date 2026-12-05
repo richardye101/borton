@@ -14,9 +14,23 @@ test('turns extracted receipts into editable rows with duplicate candidates', as
   assert.deepEqual(result.rows[0], { clientId: result.rows[0].clientId, merchant: 'Coffee', amountCents: 500, date: '2026-10-24', accountId: 'a1', categoryId: 'c1', note: 'Coffee', duplicateAcknowledged: false, duplicates: [{ id: 'existing', merchant: 'Coffee', amountCents: 500 }], status: 'check_required' });
 });
 
+test('queues receipt extraction instead of calling the provider in the request', async () => {
+  const calls = [];
+  const app = createWebApplication({ actual: {}, extractor: {}, aiQueue: { enqueue(job) { calls.push(job); return { id: 'receipt-job', status: 'queued' }; } } });
+  assert.deepEqual(await app.extract({ buffer: Buffer.from('image'), mime: 'image/jpeg' }), { id: 'receipt-job', status: 'queued' });
+  assert.deepEqual(calls, [{ type: 'receipt', priority: 'interactive', payload: { mime: 'image/jpeg' }, artifact: { name: 'receipt', buffer: Buffer.from('image') } }]);
+});
+
 test('passes recorded audio to its configured transcriber', async () => {
   const app = createWebApplication({ actual: {}, extractor: {}, transcriber: { transcribe: async (buffer, mime) => ({ text: `${mime}:${buffer.toString()}` }) } });
   assert.deepEqual(await app.transcribe({ buffer: Buffer.from('note'), mime: 'audio/webm' }), { text: 'audio/webm:note' });
+});
+
+test('queues audio transcription instead of calling the provider in the request', async () => {
+  const calls = [];
+  const app = createWebApplication({ actual: {}, extractor: {}, aiQueue: { enqueue(job) { calls.push(job); return { id: 'audio-job', status: 'queued' }; } } });
+  assert.deepEqual(await app.transcribe({ buffer: Buffer.from('note'), mime: 'audio/webm' }), { id: 'audio-job', status: 'queued' });
+  assert.deepEqual(calls, [{ type: 'transcription', priority: 'interactive', payload: { mime: 'audio/webm' }, artifact: { name: 'audio', buffer: Buffer.from('note') } }]);
 });
 
 test('passes the visible screen context to Borton', async () => {

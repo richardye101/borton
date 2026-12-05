@@ -7,7 +7,6 @@ import { createReceiptExtractor } from './receipt-extractor.mjs';
 import { createAudioTranscriber, createGroqAudioTranscriber } from './audio-transcriber.mjs';
 import { createWebApplication } from './web-app.mjs';
 import { createWebAgent } from './web-agent.mjs';
-import { createWebMessageQueue } from './web-message-queue.mjs';
 import { createGeminiGenerate, createGroqGenerate } from './agent.mjs';
 import { createWebAuth } from './web-auth.mjs';
 import { createWebServer } from './web-server.mjs';
@@ -16,6 +15,8 @@ import { createReviewInbox } from './review-inbox.mjs';
 import { createReceiptReviewQueue } from './receipt-review-queue.mjs';
 import { createCategorySuggestionQueue } from './category-suggestion-queue.mjs';
 import { createReviewService } from './review-service.mjs';
+import { createWebAiQueue } from './web-ai-queue.mjs';
+import { createWebAiRouter } from './web-ai-router.mjs';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 const loadEnv = (file) => {
@@ -88,9 +89,21 @@ reviews = createReviewService({
 });
 const plaid = createPlaidSync({ clientId: process.env.PLAID_CLIENT_ID, secret: process.env.PLAID_SECRET, env: process.env.PLAID_ENV, tokenKey: process.env.PLAID_TOKEN_KEY, statePath: path.join(dataDir, 'plaid-items.json'), actualAccounts: async () => (await actual.bootstrap()).accounts, importTransactions: (rows) => reviews.stagePlaid(rows) });
 const assistant = createWebAgent({ api: actualApi, generate: chatGenerate, statePath: path.join(dataDir, 'web-agent-state.json'), currency: cfg.defaults?.currency || 'CAD', timezone: cfg.agent?.timezone || 'America/Toronto', lock: actual.runExclusive });
-const assistantQueue = createWebMessageQueue({ assistant, filePath: path.join(dataDir, 'web-message-queue.json') });
 const transcriber = process.env.GROQ_API_KEY ? createGroqAudioTranscriber({ apiKey: process.env.GROQ_API_KEY, model: cfg.groq?.transcriptionModel || 'whisper-large-v3-turbo', maxBytes: web.maxAudioBytes || 5 * 1024 * 1024 }) : createAudioTranscriber({ generate, maxBytes: web.maxAudioBytes || 5 * 1024 * 1024 });
-const app = createWebApplication({ actual, extractor: receiptExtractor, transcriber, cardmap, fallbackCategory: cfg.defaults?.fallbackCategory || 'General', assistant, assistantQueue, plaid, reviews });
+const aiQueue = createWebAiQueue({
+  filePath: path.join(dataDir, 'web-ai-jobs.json'),
+  artifactDir: path.join(dataDir, 'web-ai-artifacts'),
+  handlers: {
+    ...createWebAiRouter({ gemini: { receipt: ({ artifactPath, payload }) => receiptExtractor.extractImage(fs.readFileSync(artifactPath), payload.mime) } }).handlers,
+    transcription: ({ artifactPath, payload }) => transcriber.transcribe(fs.readFileSync(artifactPath), payload.mime),
+    chat: ({ payload }) => assistant.message(payload),
+  },
+});
+const assistantQueue = {
+  enqueue: ({ text, context }) => aiQueue.enqueue({ type: 'chat', priority: 'interactive', label: text, payload: { text, ...(context && { context }) } }),
+  list: () => aiQueue.list().filter((job) => job.type === 'chat').reverse().map((job) => ({ ...job, text: job.label, ...(job.result?.text && { response: job.result.text }) })),
+};
+const app = createWebApplication({ actual, extractor: receiptExtractor, transcriber, cardmap, fallbackCategory: cfg.defaults?.fallbackCategory || 'General', assistant, assistantQueue, aiQueue, plaid, reviews });
 const auth = createWebAuth({ password: process.env.BORTON_WEB_PASSWORD, sessionSecret: process.env.BORTON_WEB_SESSION_SECRET, secure: web.https === true });
 const server = createWebServer({ auth, app, staticDir: path.join(root, 'web'), allowedRemote: web.allowedRemote || ['127.0.0.1'], trustedRemotes: web.trustedAutoLoginRemote || [], maxUploadBytes: web.maxUploadBytes || 10 * 1024 * 1024 });
 server.listen(web.port || 28456, web.host || '127.0.0.1', () => console.log(`Borton Web listening on http://${web.host || '127.0.0.1'}:${web.port || 28456}`));
@@ -104,7 +117,7 @@ const shutdown = () => {
   clearInterval(receiptCleanupTimer);
   receiptQueue.close();
   categorySuggestions.close();
-  assistantQueue.close();
+  aiQueue.close();
   server.shutdown(() => actual.close().finally(() => process.exit(0)));
 };
 for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, shutdown);

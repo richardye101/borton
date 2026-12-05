@@ -2,8 +2,19 @@ import { normalizeReceipts } from './receipt-utils.mjs';
 
 const clientId = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 
-export function createWebApplication({ actual, extractor, transcriber, cardmap = {}, fallbackCategory = 'General', assistant, assistantQueue, plaid, reviews } = {}) {
+export function createWebApplication({ actual, extractor, transcriber, cardmap = {}, fallbackCategory = 'General', assistant, assistantQueue, aiQueue, plaid, reviews } = {}) {
   if (!actual || !extractor) throw new Error('actual and extractor are required.');
+  const rowsFor = async (extracted) => {
+    const boot = await actual.bootstrap();
+    const accounts = new Map(boot.accounts.map((account) => [account.name, account]));
+    const categories = new Map(boot.categories.map((category) => [category.name, category]));
+    return Promise.all(normalizeReceipts(extracted).map(async (receipt) => {
+      const account = accounts.get(cardmap.byLast4?.[receipt.card_last4]); const category = categories.get(fallbackCategory) || boot.categories[0];
+      const row = { clientId: clientId(), merchant: receipt.merchant, amountCents: Math.round(receipt.total * 100), date: receipt.date, accountId: account?.id || null, categoryId: category?.id || null, note: (receipt.line_items || []).join(', '), duplicateAcknowledged: false };
+      const duplicates = row.date ? await actual.checkDuplicates(row) : [];
+      return { ...row, duplicates, status: !row.accountId || !row.categoryId || !row.date ? 'invalid' : duplicates.length ? 'check_required' : 'ready' };
+    }));
+  };
   return {
     bootstrap: () => actual.bootstrap(),
     transactions: (query) => actual.findTransactions(query),
@@ -17,20 +28,16 @@ export function createWebApplication({ actual, extractor, transcriber, cardmap =
     validateBatch: (payload) => actual.validateBatch(payload),
     submitBatch: (payload) => actual.submitBatch(payload),
     async extract({ buffer, mime }) {
-      const [extracted, boot] = await Promise.all([extractor.extractImage(buffer, mime), actual.bootstrap()]);
-      const accountsByName = new Map(boot.accounts.map((account) => [account.name, account]));
-      const categoriesByName = new Map(boot.categories.map((category) => [category.name, category]));
-      const rows = await Promise.all(normalizeReceipts(extracted).map(async (receipt) => {
-        const account = accountsByName.get(cardmap.byLast4?.[receipt.card_last4]);
-        const category = categoriesByName.get(fallbackCategory) || boot.categories[0];
-        const amountCents = Math.round(receipt.total * 100);
-        const row = { clientId: clientId(), merchant: receipt.merchant, amountCents, date: receipt.date, accountId: account?.id || null, categoryId: category?.id || null, note: (receipt.line_items || []).join(', '), duplicateAcknowledged: false };
-        const duplicates = row.date ? await actual.checkDuplicates(row) : [];
-        return { ...row, duplicates, status: !row.accountId || !row.categoryId || !row.date ? 'invalid' : duplicates.length ? 'check_required' : 'ready' };
-      }));
-      return { rows };
+      if (aiQueue) return aiQueue.enqueue({ type: 'receipt', priority: 'interactive', payload: { mime }, artifact: { name: 'receipt', buffer } });
+      return { rows: await rowsFor(await extractor.extractImage(buffer, mime)) };
+    },
+    async aiJob({ id }) {
+      const job = aiQueue?.get(id);
+      if (!job) throw Object.assign(Error('AI job not found.'), { statusCode: 404 });
+      return job.status === 'complete' && job.type === 'receipt' ? { ...job, result: { rows: await rowsFor(job.result) } } : job;
     },
     transcribe: ({ buffer, mime }) => {
+      if (aiQueue) return aiQueue.enqueue({ type: 'transcription', priority: 'interactive', payload: { mime }, artifact: { name: 'audio', buffer } });
       if (!transcriber) throw new Error('Audio transcription is unavailable.');
       return transcriber.transcribe(buffer, mime);
     },

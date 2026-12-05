@@ -76,8 +76,13 @@
         try {
           const blob = new Blob(chunks, { type: recorder.mimeType || 'audio/webm' });
           const form = new FormData(); form.append('audio', blob, 'note.webm');
-          const { text } = await request('/api/transcribe', { csrf, method: 'POST', form });
-          if (text) append(text); else error = 'No speech was found in that recording.';
+          const queued = await request('/api/transcribe', { csrf, method: 'POST', form });
+          for (;;) {
+            const job = await request(`/api/ai/jobs/${queued.id}`);
+            if (job.status === 'complete') { if (job.result?.text) append(job.result.text); else error = 'No speech was found in that recording.'; break; }
+            if (job.status === 'failed') throw Error(job.lastError || 'Could not transcribe the recording.');
+            await new Promise((resolve) => setTimeout(resolve, 1_000));
+          }
         } catch (cause) { error = cause.message || 'Could not transcribe the recording.'; }
         finally { transcribing = false; recorder = null; }
       };

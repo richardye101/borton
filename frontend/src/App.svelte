@@ -725,8 +725,13 @@
     quickError = '';
     try {
       const form = new FormData(); form.append('image', image);
-      const data = await request('/api/extract', { csrf, method: 'POST', form });
-      batch = hydrate(data.rows);
+      const queued = await request('/api/extract', { csrf, method: 'POST', form });
+      for (;;) {
+        const data = await request(`/api/ai/jobs/${queued.id}`);
+        if (data.status === 'complete') { batch = hydrate(data.result.rows); break; }
+        if (data.status === 'failed') throw Error(data.lastError || 'Receipt scanning failed.');
+        await new Promise((resolve) => setTimeout(resolve, 1_000));
+      }
       if (image === pendingReceipt) clearPendingReceipt();
       chatOpen = false; show('add');
     } catch (error) {
