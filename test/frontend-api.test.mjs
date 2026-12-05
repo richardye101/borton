@@ -29,6 +29,19 @@ test('routes Accounts as a first-class page with live balance data', async () =>
   assert.match(app, /class="accounts-page"/);
 });
 
+test('routes an account to its dedicated detail page', () => {
+  assert.deepEqual(routeFromPath('/accounts/cash-1'), { view: 'accounts', transactionId: '', accountId: 'cash-1' });
+  assert.equal(pathForRoute('accounts', '', 'cash-1'), '/accounts/cash-1');
+});
+
+test('loads an account detail page with its recent activity', async () => {
+  const app = await fs.readFile(new URL('../frontend/src/App.svelte', import.meta.url), 'utf8');
+  assert.match(app, /function loadAccountDetail\(accountId\)/);
+  assert.match(app, /\/api\/transactions\?accountId=/);
+  assert.match(app, /class="account-detail"/);
+  assert.match(app, /class:negative=\{row\.isExpense\}/);
+});
+
 test('routes Reviews as a first-class page', () => {
   assert.deepEqual(routeFromPath('/reviews'), { view: 'reviews', transactionId: '' });
   assert.equal(pathForRoute('reviews'), '/reviews');
