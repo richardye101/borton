@@ -11,6 +11,21 @@
       "gemini-2.0-flash"
     ]
   },
+  "ai": {
+    "routes": {
+      "receipt": [
+        { "provider": "gemini", "model": "gemini-flash-latest" }
+      ],
+      "text": [
+        { "provider": "groq", "model": "openai/gpt-oss-20b" },
+        { "provider": "gemini", "model": "gemini-flash-latest" }
+      ],
+      "transcription": [
+        { "provider": "groq", "model": "whisper-large-v3-turbo" },
+        { "provider": "gemini", "model": "gemini-flash-latest" }
+      ]
+    }
+  },
   "ingest": {
     "port": 28455
   },
