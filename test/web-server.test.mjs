@@ -50,6 +50,9 @@ test('serves static assets and guards API routes with login, session and CSRF', 
     const summaryPage = await request(port, { path: '/summary' });
     assert.equal(summaryPage.status, 200);
     assert.match(summaryPage.body, /Borton/);
+    const ledgerPage = await request(port, { path: '/ledger?start=2026-10-01&accountId=cash' });
+    assert.equal(ledgerPage.status, 200);
+    assert.match(ledgerPage.body, /Borton/);
     assert.equal((await request(port, { path: '/connections' })).status, 200);
     assert.equal((await request(port, { path: '/reviews' })).status, 200);
     assert.equal(page.headers['cache-control'], 'no-store');

@@ -3,6 +3,7 @@ import { pathForRoute, routeFromPath } from './router.js';
 export const routeDefinitions = Object.freeze([
   { view: 'home', path: '/home' },
   { view: 'home', path: '/home/transactions/:id' },
+  { view: 'ledger', path: '/ledger' },
   { view: 'summary', path: '/summary' },
   { view: 'categories', path: '/categories' },
   { view: 'accounts', path: '/accounts' },
@@ -29,8 +30,9 @@ export function createRouteState(browser, onRoute) {
     stop() {
       browser.removeEventListener('popstate', onPopState);
     },
-    navigate(view, { transactionId = '', accountId = '', replace = false } = {}) {
-      browser.history[replace ? 'replaceState' : 'pushState']({}, '', pathForRoute(view, transactionId, accountId));
+    navigate(view, { transactionId = '', accountId = '', filters = null, replace = false } = {}) {
+      const query = filters ? new URLSearchParams(Object.entries(filters).filter(([, value]) => value != null && value !== '')).toString() : '';
+      browser.history[replace ? 'replaceState' : 'pushState']({}, '', `${pathForRoute(view, transactionId, accountId)}${query ? `?${query}` : ''}`);
       return apply();
     },
   };

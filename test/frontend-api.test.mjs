@@ -23,13 +23,15 @@ test('routes Connections as a first-class page', () => {
 test('routes Accounts as a first-class page with live balance data', async () => {
   assert.deepEqual(routeFromPath('/accounts'), { view: 'accounts', transactionId: '' });
   assert.equal(pathForRoute('accounts'), '/accounts');
-  const [app, api] = await Promise.all([
+  const [app, api, route] = await Promise.all([
     fs.readFile(new URL('../frontend/src/App.svelte', import.meta.url), 'utf8'),
     fs.readFile(new URL('../frontend/src/lib/api-client.js', import.meta.url), 'utf8'),
+    fs.readFile(new URL('../frontend/src/routes/Accounts.svelte', import.meta.url), 'utf8'),
   ]);
   assert.match(app, /function loadAccounts\(\)/);
+  assert.match(app, /import Accounts from '\.\/routes\/Accounts\.svelte'/);
   assert.match(api, /\/api\/accounts/);
-  assert.match(app, /class="accounts-page"/);
+  assert.match(route, /class="accounts-page"/);
 });
 
 test('routes Category Plan as a first-class page backed by Actual budgets', async () => {
@@ -38,9 +40,9 @@ test('routes Category Plan as a first-class page backed by Actual budgets', asyn
   const [app, api, route] = await Promise.all([
     fs.readFile(new URL('../frontend/src/App.svelte', import.meta.url), 'utf8'),
     fs.readFile(new URL('../frontend/src/lib/api-client.js', import.meta.url), 'utf8'),
-    fs.readFile(new URL('../frontend/src/routes/CategoryPlanRoute.svelte', import.meta.url), 'utf8').catch(() => ''),
+    fs.readFile(new URL('../frontend/src/routes/CategoryPlan.svelte', import.meta.url), 'utf8'),
   ]);
-  assert.match(app, /import CategoryPlanRoute/);
+  assert.match(app, /import CategoryPlan from '\.\/routes\/CategoryPlan\.svelte'/);
   assert.match(api, /\/api\/category-plan\?month=/);
   assert.match(route, /class="category-plan-page"/);
   assert.match(route, /Loading category plan…/);
@@ -51,16 +53,17 @@ test('routes an account to its dedicated detail page', () => {
   assert.equal(pathForRoute('accounts', '', 'cash-1'), '/accounts/cash-1');
 });
 
-test('loads an account detail page with its recent activity', async () => {
-  const [app, api] = await Promise.all([
+test('loads an account detail page with its reusable ledger', async () => {
+  const [app, api, route] = await Promise.all([
     fs.readFile(new URL('../frontend/src/App.svelte', import.meta.url), 'utf8'),
     fs.readFile(new URL('../frontend/src/lib/api-client.js', import.meta.url), 'utf8'),
+    fs.readFile(new URL('../frontend/src/routes/Accounts.svelte', import.meta.url), 'utf8'),
   ]);
   assert.match(app, /function loadAccountDetail\(accountId\)/);
   assert.match(api, /\/api\/transactions\?accountId=/);
-  assert.match(app, /class="account-detail"/);
-  assert.match(app, /class:negative=\{row\.isExpense\}/);
-  assert.match(app, /class="account-activity-row"[\s\S]*show\('transaction', \{ transactionId: row\.id \}\)/);
+  assert.match(route, /class="account-detail"/);
+  assert.match(route, /<TransactionTable/);
+  assert.match(route, /source="account"/);
 });
 
 test('routes Reviews as a first-class page', () => {
@@ -83,9 +86,12 @@ test('routes Home reviews through the focused inbox without changing review endp
 });
 
 test('gives shared balances a proportional visual comparison', async () => {
-  const app = await fs.readFile(new URL('../frontend/src/App.svelte', import.meta.url), 'utf8');
+  const [app, route] = await Promise.all([
+    fs.readFile(new URL('../frontend/src/App.svelte', import.meta.url), 'utf8'),
+    fs.readFile(new URL('../frontend/src/routes/Shared.svelte', import.meta.url), 'utf8'),
+  ]);
   assert.match(app, /function sharedBalancePercent\(balanceCents\)/);
-  assert.match(app, /class="shared-balance-rail"/);
+  assert.match(route, /class="shared-balance-rail"/);
 });
 
 test('routes a transaction to its dedicated detail page', () => {
@@ -96,12 +102,12 @@ test('routes a transaction to its dedicated detail page', () => {
 test('renders transaction and category routes outside the application shell', async () => {
   const [app, transactionRoute, categoryPlanRoute] = await Promise.all([
     fs.readFile(new URL('../frontend/src/App.svelte', import.meta.url), 'utf8'),
-    fs.readFile(new URL('../frontend/src/routes/TransactionRoute.svelte', import.meta.url), 'utf8').catch(() => ''),
-    fs.readFile(new URL('../frontend/src/routes/CategoryPlanRoute.svelte', import.meta.url), 'utf8').catch(() => ''),
+    fs.readFile(new URL('../frontend/src/routes/TransactionRoute.svelte', import.meta.url), 'utf8'),
+    fs.readFile(new URL('../frontend/src/routes/CategoryPlan.svelte', import.meta.url), 'utf8'),
   ]);
 
   assert.match(app, /import TransactionRoute/);
-  assert.match(app, /import CategoryPlanRoute/);
+  assert.match(app, /import CategoryPlan/);
   assert.doesNotMatch(app, /class="transaction-detail"/);
   assert.doesNotMatch(app, /class="category-plan-page"/);
   assert.match(transactionRoute, /class="transaction-detail"/);
@@ -119,10 +125,13 @@ test('explains a transaction split with its total and each recorded allocation',
 });
 
 test('offers item-level allocation fields when creating a shared expense', async () => {
-  const app = await fs.readFile(new URL('../frontend/src/App.svelte', import.meta.url), 'utf8');
+  const [app, table] = await Promise.all([
+    fs.readFile(new URL('../frontend/src/App.svelte', import.meta.url), 'utf8'),
+    fs.readFile(new URL('../frontend/src/components/ledger/TransactionTable.svelte', import.meta.url), 'utf8'),
+  ]);
   assert.match(app, /let splitItems =/);
   assert.match(app, /function addSplitItem\(\)/);
-  assert.match(app, /class="split-items"/);
+  assert.match(table, /class="split-items"/);
   assert.match(app, /const items = splitItems\.length \? itemSplitPayload\(\) : null/);
 });
 
@@ -142,10 +151,12 @@ test('keeps mobile transaction amounts and actions on one line', async () => {
   assert.match(css, /tbody>tr\[id\^="transaction-"\]:not\(\.editing\)>td:nth-child\(3\),\.transactions tbody>tr\[id\^="transaction-"\]:not\(\.editing\)>td:nth-child\(4\),\.transactions tbody>tr\[id\^="transaction-"\]:not\(\.editing\)>td:nth-child\(5\)\{display:none!important/);
 });
 
-test('uses a minimal SVG for the recent expense edit action', async () => {
-  const app = await fs.readFile(new URL('../frontend/src/App.svelte', import.meta.url), 'utf8');
-  const css = await fs.readFile(new URL('../frontend/src/app.css', import.meta.url), 'utf8');
-  assert.match(app, /aria-label="Edit expense"[^>]*><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4Z"\/><\/svg><\/button>/);
+test('uses a minimal SVG for the ledger edit action', async () => {
+  const [table, css] = await Promise.all([
+    fs.readFile(new URL('../frontend/src/components/ledger/TransactionTable.svelte', import.meta.url), 'utf8'),
+    fs.readFile(new URL('../frontend/src/app.css', import.meta.url), 'utf8'),
+  ]);
+  assert.match(table, /aria-label="Edit expense"[^>]*><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4Z"\/><\/svg><\/button>/);
   assert.match(css, /\.row-action svg\{[^}]*width:1rem[^}]*height:1rem/);
 });
 
@@ -254,12 +265,15 @@ test('lets an open review-later item be completed from its expanded row', async 
   assert.match(app, /resolveReview\(row, 'complete'\)/);
 });
 
-test('offers Review later from ordinary Home and Summary transaction rows', async () => {
-  const app = await fs.readFile(new URL('../frontend/src/App.svelte', import.meta.url), 'utf8');
+test('offers Review later from reusable transaction rows', async () => {
+  const [app, table] = await Promise.all([
+    fs.readFile(new URL('../frontend/src/App.svelte', import.meta.url), 'utf8'),
+    fs.readFile(new URL('../frontend/src/components/ledger/TransactionTable.svelte', import.meta.url), 'utf8'),
+  ]);
   assert.match(app, /function openReviewLater\(row\)/);
   assert.match(app, /class="review-later-modal"/);
   assert.match(app, /<dialog class="review-later-modal" open aria-modal="true"/);
-  assert.equal((app.match(/aria-label="Review later"/g) || []).length, 2);
+  assert.equal((table.match(/aria-label="Review later"/g) || []).length, 1);
 });
 
 test('shows an action-oriented empty state for Reviews instead of an empty table', async () => {
@@ -317,6 +331,7 @@ test('keeps every public route in the route registry', async () => {
     [
       { view: 'home', path: '/home' },
       { view: 'home', path: '/home/transactions/:id' },
+      { view: 'ledger', path: '/ledger' },
       { view: 'summary', path: '/summary' },
       { view: 'categories', path: '/categories' },
       { view: 'accounts', path: '/accounts' },

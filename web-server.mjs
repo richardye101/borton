@@ -43,7 +43,7 @@ const allowed = (remote, rule) => {
   });
 };
 const safeStaticPath = (pathname) => {
-  if (pathname === '/' || /^\/(?:home|summary|categories|shared|accounts|connections|reviews|add|check)$/.test(pathname) || /^\/(?:home\/transactions|transactions|accounts)\/[^/]+$/.test(pathname)) return 'index.html';
+  if (pathname === '/' || /^\/(?:home|ledger|summary|categories|shared|accounts|connections|reviews|add|check)$/.test(pathname) || /^\/(?:home\/transactions|transactions|accounts)\/[^/]+$/.test(pathname)) return 'index.html';
   return pathname.startsWith('/') && !pathname.includes('..') ? pathname.slice(1) : null;
 };
 

@@ -1,0 +1,51 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import test from 'node:test';
+import { compile } from 'svelte/compiler';
+import { pathForRoute, routeFromPath } from '../frontend/src/lib/router.js';
+import { createRouteState } from '../frontend/src/lib/routes.js';
+
+test('routes ledger links and preserves summary filters in the browser URL', () => {
+  assert.deepEqual(routeFromPath('/ledger'), { view: 'ledger', transactionId: '' });
+  assert.equal(pathForRoute('ledger'), '/ledger');
+
+  const browser = {
+    location: { pathname: '/summary', search: '' },
+    history: { pushState: (_state, _title, path) => {
+      const [pathname, search = ''] = path.split('?');
+      browser.location.pathname = pathname;
+      browser.location.search = search ? `?${search}` : '';
+    } },
+    addEventListener() {},
+    removeEventListener() {},
+  };
+  const state = createRouteState(browser, () => {});
+  state.navigate('ledger', { filters: { start: '2026-10-01', accountId: 'cash' } });
+  assert.equal(browser.location.pathname, '/ledger');
+  assert.equal(browser.location.search, '?start=2026-10-01&accountId=cash');
+});
+
+test('financial routes compile around one shared transaction table', async () => {
+  const root = new URL('../frontend/src/', import.meta.url);
+  const read = (path) => fs.readFile(new URL(path, root), 'utf8');
+  const [ledger, table, summary, accounts, categoryPlan, shared] = await Promise.all([
+    read('routes/Ledger.svelte'),
+    read('components/ledger/TransactionTable.svelte'),
+    read('routes/Summary.svelte'),
+    read('routes/Accounts.svelte'),
+    read('routes/CategoryPlan.svelte'),
+    read('routes/Shared.svelte'),
+  ]);
+
+  for (const [name, component] of [['Ledger', ledger], ['TransactionTable', table], ['Summary', summary], ['Accounts', accounts], ['CategoryPlan', categoryPlan], ['Shared', shared]]) {
+    assert.equal(compile(component, { generate: 'client' }).warnings.length, 0, `${name} should compile without warnings`);
+  }
+
+  assert.match(ledger, /<TransactionTable/);
+  assert.match(summary, /onOpenLedger/);
+  assert.match(accounts, /<TransactionTable/);
+  assert.match(table, /aria-label="Review later"/);
+  assert.match(table, /purchase-group-select/);
+  assert.match(table, /split-editor/);
+  assert.match(table, /transaction-context/);
+});
