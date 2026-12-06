@@ -35,6 +35,7 @@
   let quick = { merchant: '', amount: '', date: today(), account: '', category: '', note: '' };
   let search = '';
   let transactions = [];
+  let homeTransactions = [];
   let ledgerDrillFilters = {};
   let purchaseGroupSelection = [];
   let purchaseGroupCategoryId = '';
@@ -238,7 +239,7 @@
   async function loadBoot({ refreshView = true } = {}) {
     const data = await api.bootstrap();
     boot = data;
-    transactions = data.transactions; recentUpdatedAt = new Date();
+    transactions = data.transactions; homeTransactions = data.transactions; recentUpdatedAt = new Date();
     signedIn = true;
     if (refreshView) await applyView(view, routeTransactionId);
   }
@@ -316,6 +317,7 @@
   }
 
   async function openReviews() {
+    reviewsStatus = 'open';
     await show('reviews');
     await tick();
     document.querySelector('[aria-label="Review status"]')?.focus();
@@ -991,7 +993,7 @@
         <Home
           data={summaryData}
           reviewCount={homeReviewTotal}
-          rows={transactions.slice(0, 5)}
+          rows={homeTransactions.slice(0, 5)}
           {money}
           {categoryChart}
           {chartColors}

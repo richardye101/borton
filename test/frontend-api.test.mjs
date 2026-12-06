@@ -424,3 +424,24 @@ test('builds Home as a focused dashboard with review, chart, and recent-transact
   assert.match(home, /onOpenLedger\(row\.filters\)/);
   assert.match(home, /onOpenTransaction\(event, row\.id\)/);
 });
+
+test('opens the Home review banner in the open review workspace', async () => {
+  const app = await fs.readFile(new URL('../frontend/src/App.svelte', import.meta.url), 'utf8');
+
+  assert.match(app, /async function openReviews\(\) \{\s+reviewsStatus = 'open';\s+await show\('reviews'\);/);
+});
+
+test('keeps Home recent transactions independent from Ledger results', async () => {
+  const app = await fs.readFile(new URL('../frontend/src/App.svelte', import.meta.url), 'utf8');
+
+  assert.match(app, /let homeTransactions = \[\];/);
+  assert.match(app, /homeTransactions = data\.transactions;/);
+  assert.match(app, /rows=\{homeTransactions\.slice\(0, 5\)\}/);
+});
+
+test('provides a textual category breakdown for the monthly chart', async () => {
+  const home = await fs.readFile(new URL('../frontend/src/routes/Home.svelte', import.meta.url), 'utf8');
+
+  assert.match(home, /Monthly category breakdown/);
+  assert.match(home, /#each row\.categories as category/);
+});
