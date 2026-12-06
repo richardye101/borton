@@ -88,6 +88,7 @@
   let recentUpdatedAt = null;
   let detailAccount = '';
   let detailCategory = '';
+  let editingInstructionId = '';
   let hoveredMonth = null;
   let editingId = null;
   let edit = null;
@@ -356,6 +357,7 @@
   function actualReviewCandidates(row) { return (row.candidates || []).filter((candidate) => !String(candidate.id || '').startsWith('plaid:')); }
   function reviewConfirmLabel(row) { return existingTransactionReview(row) ? 'Apply Changes' : row.source === 'receipt' ? row.reviewAction.startsWith('attach:') ? 'Attach Receipt' : 'Create Expense' : row.reviewAction.startsWith('merge:') ? 'Use Existing Transaction' : 'Import Transaction'; }
   function reviewShortcut(event, action, shift = false) { if ((event.metaKey || event.ctrlKey) && event.key === 'Enter' && event.shiftKey === shift) { event.preventDefault(); action(); } }
+  function startHomeReview(row) { editingInstructionId = row.id; }
   function addHomeReviewShare(row) {
     const split = row.reviewDecision.split;
     row.reviewDecision = { ...row.reviewDecision, split: { ...split, shares: [...split.shares, { person: '', value: split.mode === 'equal' ? undefined : '' }] } };
@@ -990,11 +992,13 @@
             <header><div><h2 id="needs-attention-title">Needs attention</h2></div><nav class="attention-pagination" aria-label="Review queue"><span aria-live="polite">{#if homeReviewsLoading}Loading…{:else}{homeReviews.length} of {homeReviewTotal}{/if}</span></nav></header>
             {#each homeReviews as row (row.id)}
               <article class="attention-row">
-                <div class="attention-review-summary"><strong>{row.merchant || (row.source === 'receipt' ? 'Receipt uploaded' : 'Transaction')}</strong><p>{itemName(accounts, row.accountId) || row.account || 'Account pending'}{#if row.amountCents != null} · {money(Math.abs(row.amountCents))}{/if}{#if existingTransactionReview(row)} · Categorize this imported transaction{/if}</p></div>
+                <div class="attention-review-summary"><strong>{row.merchant || (row.source === 'receipt' ? 'Receipt uploaded' : 'Transaction')}</strong>{#if existingTransactionReview(row)}<small>Categorize this imported transaction</small>{/if}</div>
+                <span class="attention-account">{itemName(accounts, row.accountId) || row.account || 'Account pending'}</span>
+                {#if row.amountCents != null}<span class="attention-amount">{money(Math.abs(row.amountCents))}</span>{/if}
                 {#if row.source === 'manual'}
                   <div class="attention-actions"><button class="secondary" on:click={() => resolveReview(row, 'complete')}>Mark Done</button></div>
                 {:else}
-                  <div class="attention-review-entry">
+                  <div class="attention-row-action" class:attention-review-entry={row.proposal || editingInstructionId === row.id}>
                     {#if row.proposal}
                       <section class="attention-instruction-update">
                         <form class="attention-instruction-form" on:submit|preventDefault={() => proposeHomeReview(row)}>
@@ -1002,11 +1006,13 @@
                           <button class="secondary" type="submit" disabled={reviewPending(row) || homeReviewBusyId === row.id}>{homeReviewBusyId === row.id ? 'Suggesting…' : 'Refresh Suggestion'}</button>
                         </form>
                       </section>
-                    {:else}
+                    {:else if editingInstructionId === row.id}
                       <form class="attention-instruction-form" on:submit|preventDefault={() => proposeHomeReview(row)}>
                         <label>Instructions<textarea bind:value={row.instructionDraft} on:keydown={(event) => reviewShortcut(event, () => proposeHomeReview(row))} rows="3" maxlength="1000" placeholder="Describe the category, note, or split you want" required disabled={reviewPending(row) || homeReviewBusyId === row.id}></textarea></label>
-                        <button type="submit" disabled={reviewPending(row) || homeReviewBusyId === row.id}>{homeReviewBusyId === row.id ? 'Suggesting…' : 'Suggest Changes'}</button>
+                        <div><button class="secondary" type="button" on:click={() => editingInstructionId = ''}>Cancel</button><button type="submit" disabled={reviewPending(row) || homeReviewBusyId === row.id}>{homeReviewBusyId === row.id ? 'Suggesting…' : 'Suggest Changes'}</button></div>
                       </form>
+                    {:else}
+                      <button class="secondary attention-start-review" type="button" on:click={() => startHomeReview(row)}>Review</button>
                     {/if}
                     {#if row.proposal}
                       <section class="attention-review">
