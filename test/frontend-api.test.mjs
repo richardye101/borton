@@ -68,6 +68,20 @@ test('routes Reviews as a first-class page', () => {
   assert.equal(pathForRoute('reviews'), '/reviews');
 });
 
+test('routes Home reviews through the focused inbox without changing review endpoints', async () => {
+  const [app, inbox, api] = await Promise.all([
+    fs.readFile(new URL('../frontend/src/App.svelte', import.meta.url), 'utf8'),
+    fs.readFile(new URL('../frontend/src/routes/Inbox.svelte', import.meta.url), 'utf8').catch(() => ''),
+    fs.readFile(new URL('../frontend/src/lib/api-client.js', import.meta.url), 'utf8'),
+  ]);
+
+  assert.match(app, /import Inbox from '\.\/routes\/Inbox\.svelte'/);
+  assert.match(app, /<Inbox/);
+  assert.match(inbox, /onPropose/);
+  assert.match(inbox, /onConfirm/);
+  assert.match(api, /\/api\/reviews\?status=open&offset=\$\{offset\}&limit=\$\{limit\}&paged=true/);
+});
+
 test('gives shared balances a proportional visual comparison', async () => {
   const app = await fs.readFile(new URL('../frontend/src/App.svelte', import.meta.url), 'utf8');
   assert.match(app, /function sharedBalancePercent\(balanceCents\)/);
@@ -178,23 +192,32 @@ test('uses the mapped Actual account name when a Plaid review lacks one', async 
   assert.match(app, /itemName\(accounts, row\.accountId\) \|\| row\.account \|\| 'Account pending'/);
 });
 
-test('uses a note textarea and action-specific confirmation for home reviews', async () => {
-  const app = await fs.readFile(new URL('../frontend/src/App.svelte', import.meta.url), 'utf8');
-  assert.match(app, /<textarea bind:value=\{row\.instructionDraft\}/);
+test('uses a note textarea and action-specific confirmation in the review panel', async () => {
+  const [app, panel, form] = await Promise.all([
+    fs.readFile(new URL('../frontend/src/App.svelte', import.meta.url), 'utf8'),
+    fs.readFile(new URL('../frontend/src/components/reviews/ReviewPanel.svelte', import.meta.url), 'utf8'),
+    fs.readFile(new URL('../frontend/src/components/reviews/ReviewDecisionForm.svelte', import.meta.url), 'utf8'),
+  ]);
   assert.match(app, /function reviewConfirmLabel/);
-  assert.match(app, /reviewConfirmLabel\(row\)/);
+  assert.match(panel, /<textarea bind:value=\{row\.instructionDraft\}/);
+  assert.match(panel, /confirmLabel=\{confirmLabel\(row\)\}/);
 });
 
-test('exposes a scoped keyboard shortcut for review form actions', async () => {
-  const app = await fs.readFile(new URL('../frontend/src/App.svelte', import.meta.url), 'utf8');
-  assert.match(app, /function reviewShortcut/);
-  assert.doesNotMatch(app, /<kbd>/);
+test('exposes scoped keyboard shortcuts for review form actions', async () => {
+  const [panel, form] = await Promise.all([
+    fs.readFile(new URL('../frontend/src/components/reviews/ReviewPanel.svelte', import.meta.url), 'utf8'),
+    fs.readFile(new URL('../frontend/src/components/reviews/ReviewDecisionForm.svelte', import.meta.url), 'utf8'),
+  ]);
+  assert.match(panel, /on:keydown=\{propose\}/);
+  assert.match(form, /on:keydown=\{shortcut\}/);
+  assert.doesNotMatch(panel + form, /<kbd>/);
 });
+
 
 test('distinguishes an accepted generated category from an edited category', async () => {
-  const app = await fs.readFile(new URL('../frontend/src/App.svelte', import.meta.url), 'utf8');
-  assert.match(app, /class:ai-suggested=\{row\.proposal\?\.categoryId === row\.reviewDecision\.categoryId\}/);
-  assert.match(app, /Suggested/);
+  const form = await fs.readFile(new URL('../frontend/src/components/reviews/ReviewDecisionForm.svelte', import.meta.url), 'utf8');
+  assert.match(form, /class:suggested=\{row\.proposal\?\.categoryId === row\.reviewDecision\.categoryId\}/);
+  assert.match(form, /Suggested/);
 });
 
 test('opens a completed review’s matched Actual transaction and exposes its details', async () => {

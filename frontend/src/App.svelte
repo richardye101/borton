@@ -13,6 +13,7 @@
   import RouteOutlet from './routes/RouteOutlet.svelte';
   import TransactionRoute from './routes/TransactionRoute.svelte';
   import CategoryPlanRoute from './routes/CategoryPlanRoute.svelte';
+  import Inbox from './routes/Inbox.svelte';
 
   let csrf = '';
   const api = createApiClient(request, () => csrf);
@@ -95,7 +96,6 @@
   let recentUpdatedAt = null;
   let detailAccount = '';
   let detailCategory = '';
-  let editingInstructionId = '';
   let hoveredMonth = null;
   let editingId = null;
   let edit = null;
@@ -347,18 +347,6 @@
   function reviewCandidateLabel(candidate) { const details = [candidate.merchant || 'Transaction', candidate.date, candidate.amountCents != null ? money(Math.abs(candidate.amountCents)) : '']; if (candidate.id) details.push(`ID ${String(candidate.id).slice(-8)}`); return details.filter(Boolean).join(' · '); }
   function actualReviewCandidates(row) { return (row.candidates || []).filter((candidate) => !String(candidate.id || '').startsWith('plaid:')); }
   function reviewConfirmLabel(row) { return existingTransactionReview(row) ? 'Apply Changes' : row.source === 'receipt' ? row.reviewAction.startsWith('attach:') ? 'Attach Receipt' : 'Create Expense' : row.reviewAction.startsWith('merge:') ? 'Use Existing Transaction' : 'Import Transaction'; }
-  function reviewShortcut(event, action, shift = false) { if ((event.metaKey || event.ctrlKey) && event.key === 'Enter' && event.shiftKey === shift) { event.preventDefault(); action(); } }
-  function startHomeReview(row) { editingInstructionId = row.id; }
-  function addHomeReviewShare(row) {
-    const split = row.reviewDecision.split;
-    row.reviewDecision = { ...row.reviewDecision, split: { ...split, shares: [...split.shares, { person: '', value: split.mode === 'equal' ? undefined : '' }] } };
-    homeReviews = [...homeReviews];
-  }
-  function removeHomeReviewShare(row, index) {
-    const split = row.reviewDecision.split;
-    row.reviewDecision = { ...row.reviewDecision, split: { ...split, shares: split.shares.filter((_, shareIndex) => shareIndex !== index) } };
-    homeReviews = [...homeReviews];
-  }
   async function proposeHomeReview(row) {
     const instruction = String(row.instructionDraft || '').trim();
     if (homeReviewBusyId) return;
@@ -978,77 +966,25 @@
       <div class="category-plan-link"><a href={pathForRoute('categories')} class:active={view === 'categories'} aria-current={view === 'categories' ? 'page' : undefined} on:click={(event) => navigate(event, 'categories')}>Category plan</a></div>
       <RouteOutlet route={view}>
       {#if view === 'home'}
-        {#if homeReviewError}<output class="error">{homeReviewError}</output>{/if}
-        {#if homeReviewTotal}
-          <section class="card attention-list" aria-labelledby="needs-attention-title">
-            <header><div><h2 id="needs-attention-title">Needs attention</h2></div><nav class="attention-pagination" aria-label="Review queue"><span aria-live="polite">{#if homeReviewsLoading}Loading…{:else}{homeReviews.length} of {homeReviewTotal}{/if}</span></nav></header>
-            {#each homeReviews as row (row.id)}
-              <article class="attention-row">
-                <div class="attention-review-summary"><strong>{row.merchant || (row.source === 'receipt' ? 'Receipt uploaded' : 'Transaction')}</strong>{#if existingTransactionReview(row)}<small>Categorize this imported transaction</small>{/if}</div>
-                <span class="attention-account">{itemName(accounts, row.accountId) || row.account || 'Account pending'}</span>
-                {#if row.amountCents != null}<span class="attention-amount">{money(Math.abs(row.amountCents))}</span>{/if}
-                {#if row.source === 'manual'}
-                  <div class="attention-actions"><button class="secondary" on:click={() => resolveReview(row, 'complete')}>Mark Done</button></div>
-                {:else}
-                  <div class="attention-row-action" class:attention-review-entry={row.proposal || editingInstructionId === row.id}>
-                    {#if row.proposal}
-                      <section class="attention-instruction-update">
-                        <form class="attention-instruction-form" on:submit|preventDefault={() => proposeHomeReview(row)}>
-                          <label>Instructions<textarea bind:value={row.instructionDraft} on:keydown={(event) => reviewShortcut(event, () => proposeHomeReview(row), true)} rows="3" maxlength="1000" placeholder="Describe the category, note, or split you want" required disabled={reviewPending(row) || homeReviewBusyId === row.id}></textarea></label>
-                          <button class="secondary" type="submit" disabled={reviewPending(row) || homeReviewBusyId === row.id}>{homeReviewBusyId === row.id ? 'Suggesting…' : 'Refresh Suggestion'}</button>
-                        </form>
-                      </section>
-                    {:else if editingInstructionId === row.id}
-                      <form class="attention-instruction-form" on:submit|preventDefault={() => proposeHomeReview(row)}>
-                        <label>Instructions<textarea bind:value={row.instructionDraft} on:keydown={(event) => reviewShortcut(event, () => proposeHomeReview(row))} rows="3" maxlength="1000" placeholder="Describe the category, note, or split you want" required disabled={reviewPending(row) || homeReviewBusyId === row.id}></textarea></label>
-                        <div><button class="secondary" type="button" on:click={() => editingInstructionId = ''}>Cancel</button><button type="submit" disabled={reviewPending(row) || homeReviewBusyId === row.id}>{homeReviewBusyId === row.id ? 'Suggesting…' : 'Suggest Changes'}</button></div>
-                      </form>
-                    {:else}
-                      <button class="secondary attention-start-review" type="button" on:click={() => startHomeReview(row)}>Review</button>
-                    {/if}
-                    {#if row.proposal}
-                      <section class="attention-review">
-                        <h3>Suggested Details</h3>
-                        <form class="attention-review-form" on:submit|preventDefault={() => confirmHomeReview(row)}>
-                          <div class="attention-review-fields">
-                            <label><span class="review-field-label">Category{#if row.proposal?.categoryId === row.reviewDecision.categoryId}<span class="ai-suggestion">Suggested</span>{/if}</span><select class:ai-suggested={row.proposal?.categoryId === row.reviewDecision.categoryId} bind:value={row.reviewDecision.categoryId} required disabled={reviewPending(row) || homeReviewBusyId === row.id}><option value="">Choose a category</option>{#each categories as category (category.id)}<option value={category.id}>{category.name}</option>{/each}</select></label>
-                            <label>Split<select bind:value={row.reviewDecision.split.mode} disabled={reviewPending(row) || homeReviewBusyId === row.id}><option value="none">No Split</option><option value="equal">Equal</option><option value="amount">By Amount</option><option value="percent">By Percent</option></select></label>
-                          </div>
-                          <label>Note<textarea bind:value={row.reviewDecision.note} on:keydown={(event) => reviewShortcut(event, () => confirmHomeReview(row))} rows="2" maxlength="1000" placeholder="Optional note for the transaction" disabled={reviewPending(row) || homeReviewBusyId === row.id}></textarea></label>
-                          {#if (row.source === 'plaid' && actualReviewCandidates(row).length) || row.source === 'receipt'}
-                            <label>Transaction<select bind:value={row.reviewAction} required disabled={reviewPending(row) || homeReviewBusyId === row.id}><option value="">Choose an action</option>{#if row.source === 'plaid'}<option value="import">Import Separately</option>{#each actualReviewCandidates(row) as candidate (candidate.id)}<option value={`merge:${candidate.id}`}>Use Existing: {reviewCandidateLabel(candidate)}</option>{/each}{:else}<option value="create">Create a New Expense</option>{#each actualReviewCandidates(row) as candidate (candidate.id)}<option value={`attach:${candidate.id}`}>Attach Receipt: {reviewCandidateLabel(candidate)}</option>{/each}{/if}</select></label>
-                          {/if}
-                          {#if row.source === 'receipt'}
-                            <label>Paid From<select bind:value={row.reviewAccountId} required={row.reviewAction === 'create'} disabled={reviewPending(row) || homeReviewBusyId === row.id}><option value="">Choose an account</option>{#each accounts as account (account.id)}<option value={account.id}>{account.name}</option>{/each}</select></label>
-                          {/if}
-                          {#if row.reviewDecision.split.mode !== 'none'}
-                            <div class="attention-review-shares">
-                              {#each row.reviewDecision.split.shares as share, index (index)}
-                                <div class="attention-review-share">
-                                  <label>Person {index + 1}<input bind:value={share.person} required maxlength="80" disabled={reviewPending(row) || homeReviewBusyId === row.id}></label>
-                                  {#if row.reviewDecision.split.mode !== 'equal'}<label>{row.reviewDecision.split.mode === 'percent' ? 'Share Percent' : 'Share Amount'}<input type="number" bind:value={share.value} min="0.01" step="0.01" required disabled={reviewPending(row) || homeReviewBusyId === row.id}></label>{/if}
-                                  <button class="secondary" type="button" on:click={() => removeHomeReviewShare(row, index)} aria-label={`Remove ${share.person || 'person'} split`} disabled={row.reviewDecision.split.shares.length <= 1 || reviewPending(row) || homeReviewBusyId === row.id}>Remove</button>
-                                </div>
-                              {/each}
-                              <button class="secondary" type="button" on:click={() => addHomeReviewShare(row)} disabled={reviewPending(row) || homeReviewBusyId === row.id}>Add Person</button>
-                            </div>
-                          {/if}
-                          {#if row.operation?.lastError}<output class="error">Retry will use the saved decision. Last error: {row.operation.lastError}</output>{/if}
-                          <div class="attention-review-actions">
-                            <button class="review-confirm" type="submit" disabled={homeReviewBusyId === row.id}>{homeReviewBusyId === row.id ? 'Saving…' : reviewPending(row) ? 'Retry Confirmation' : reviewConfirmLabel(row)}</button>
-                          </div>
-                        </form>
-                      </section>
-                    {/if}
-                  </div>
-                {/if}
-              </article>
-            {/each}
-            {#if homeReviews.length < homeReviewTotal}
-              <footer class="attention-feed-footer"><button class="secondary" disabled={homeReviewsLoading} on:click={loadMoreHomeReviews}>{homeReviewsLoading ? 'Loading…' : 'Load more'}</button></footer>
-            {/if}
-          </section>
-        {/if}
+        <Inbox
+          rows={homeReviews}
+          total={homeReviewTotal}
+          loading={homeReviewsLoading}
+          error={homeReviewError}
+          busyId={homeReviewBusyId}
+          {categories}
+          {accounts}
+          {money}
+          accountName={(row) => itemName(accounts, row.accountId) || row.account || 'Account pending'}
+          pending={reviewPending}
+          candidates={actualReviewCandidates}
+          candidateLabel={reviewCandidateLabel}
+          confirmLabel={reviewConfirmLabel}
+          onPropose={proposeHomeReview}
+          onConfirm={confirmHomeReview}
+          onComplete={(row) => resolveReview(row, 'complete')}
+          onLoadMore={loadMoreHomeReviews}
+        />
         <section class="card"><div class="toolbar page-toolbar"><h2>Recent expenses</h2><div class="toolbar-actions"><button class="icon-button" class:pressed={hideAmounts} on:click={toggleAmounts} aria-label={hideAmounts ? 'Show amounts' : 'Hide amounts'} title={hideAmounts ? 'Show amounts' : 'Hide amounts'}>{@html hideAmounts ? '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 3 18 18M10.6 10.6a2 2 0 0 0 2.8 2.8M9.9 5.1A10.8 10.8 0 0 1 12 4c5.2 0 8.8 5.1 9.8 8-0.4 1.1-1.2 2.6-2.5 4M6.2 6.2C4.2 7.8 2.8 10.2 2.2 12c1 2.9 4.6 8 9.8 8 1.3 0 2.5-.3 3.6-.8"/></svg>' : '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.2 12C3.2 9.1 6.8 4 12 4s8.8 5.1 9.8 8c-1 2.9-4.6 8-9.8 8S3.2 14.9 2.2 12Z"/><circle cx="12" cy="12" r="3"/></svg>' }</button><button class="icon-button" on:click={loadBoot} aria-label="Refresh recent expenses" title={`Updated ${new Date(boot.syncedAt).toLocaleString()}`}>↻</button>{#if recentUpdatedAt}<small class="updated">Updated {recentUpdatedAt.toLocaleString()}</small>{/if}</div></div>
           <section class="quick-add"><form on:submit|preventDefault={addQuickExpense}><div class="quick-add-heading"><h3>Quick add</h3><button>Add expense</button></div><div class="quick-fields"><label>Merchant<input bind:value={quick.merchant} placeholder="Merchant" required></label><label>Amount<input bind:value={quick.amount} placeholder="Amount" inputmode="decimal" required></label><label>Date<input bind:value={quick.date} type="date" required></label><Picker label="Paid from" items={accounts} bind:value={quick.account} placeholder="Search accounts" required /><Picker label="Category" items={categories} bind:value={quick.category} placeholder="Search categories" required /></div><label class="quick-note notes-field">Notes<textarea bind:value={quick.note} rows="2" placeholder="What was this for?"></textarea><DictationButton bind:value={quick.note} {csrf} /></label>{#if quickError}<output class="error">{quickError}</output>{/if}</form></section>
           <div class="toolbar search-bar"><input bind:value={search} on:input={queueSearch} placeholder="Search transactions or use account:, category:, after:, before:, amount:" aria-label="Search transactions">{#if search}<button class="secondary" on:click={() => { search = ''; void searchTransactions(); }}>Clear</button>{/if}<output class="muted">{transactions.length} results</output></div>
