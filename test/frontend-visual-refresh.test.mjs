@@ -38,6 +38,17 @@ test('cutover removes styles for the replaced review queue', async () => {
   }
 });
 
+
+test('keeps Check Expense reachable on mobile and review changes instant with reduced motion', async () => {
+  const [app, inbox] = await Promise.all([
+    source('App.svelte'),
+    source('routes/Inbox.svelte'),
+  ]);
+
+  assert.match(app, /class="mobile-nav"[\s\S]*?pathForRoute\('check'\)[\s\S]*?>Check an expense<\/a>/);
+  assert.match(inbox, /duration: reduced \? 0 : 350/);
+  assert.match(inbox, /duration: reduced \? 0 : 150/);
+});
 test('reviews keep merchant, amount, and actions readable on a phone', async () => {
   const css = await source('app.css');
   assert.match(css, /\.reviews-table tbody>tr\.review-expandable\{display:grid/);

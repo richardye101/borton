@@ -36,7 +36,7 @@
   function panelEnter() {
     const reduced = reducedMotion();
     return {
-      duration: reduced ? 150 : 350,
+      duration: reduced ? 0 : 350,
       css: (t) => `opacity: ${t};${reduced ? '' : ` transform: translateY(${(1 - t) * 8}px);`}`,
     };
   }
@@ -44,7 +44,7 @@
   function panelExit() {
     const reduced = reducedMotion();
     return {
-      duration: 150,
+      duration: reduced ? 0 : 150,
       css: (t) => `opacity: ${t};${reduced ? '' : ` transform: translateY(${(1 - t) * -4}px);`}`,
     };
   }
