@@ -10,6 +10,17 @@
 
   const dispatch = createEventDispatcher();
 
+  const rowButtons = {};
+
+  export function focusSelected() {
+    rowButtons[selectedId]?.focus();
+  }
+
+  function rowButton(node, row) {
+    rowButtons[row.id] = node;
+    return { destroy: () => delete rowButtons[row.id] };
+  }
+
   function select(row) {
     selectedId = row.id;
     dispatch('select', row);
@@ -35,6 +46,7 @@
         class:active={row.id === selectedId}
         type="button"
         aria-current={row.id === selectedId ? 'true' : undefined}
+        use:rowButton={row}
         on:click={() => select(row)}
       >
         <span class="review-queue-main"><strong>{row.merchant || (row.source === 'receipt' ? 'Receipt uploaded' : 'Transaction')}</strong><small>{accountName(row)} · {sourceLabel(row)}</small></span>

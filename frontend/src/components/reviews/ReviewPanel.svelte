@@ -15,6 +15,12 @@
 
   const dispatch = createEventDispatcher();
 
+  let backButton;
+
+  export function focusBack() {
+    backButton?.focus();
+  }
+
   $: busy = row?.id === busyId;
 
   function propose(event) {
@@ -28,7 +34,7 @@
 {#if row}
   <section class="review-panel" aria-labelledby="review-panel-title">
     <header>
-      <button class="review-back secondary" type="button" on:click={() => dispatch('back')}>Back to Inbox</button>
+      <button bind:this={backButton} class="review-back secondary" type="button" on:click={() => dispatch('back')}>Back to Inbox</button>
       <div>
         <p>{row.source === 'receipt' ? 'Receipt review' : row.source === 'manual' ? 'Review later' : 'Bank import'}</p>
         <h2 id="review-panel-title">{row.merchant || (row.source === 'receipt' ? 'Receipt uploaded' : 'Transaction')}</h2>

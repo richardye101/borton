@@ -1,4 +1,5 @@
 <script>
+  import { tick } from 'svelte';
   import ReviewQueue from '../components/reviews/ReviewQueue.svelte';
   import ReviewPanel from '../components/reviews/ReviewPanel.svelte';
 
@@ -22,6 +23,8 @@
 
   let selectedId = '';
   let mobilePanelOpen = false;
+  let reviewQueue;
+  let reviewPanel;
 
   $: if (rows.length && !rows.some((row) => row.id === selectedId)) selectedId = rows[0].id;
   $: selected = rows.find((row) => row.id === selectedId) || null;
@@ -45,17 +48,36 @@
       css: (t) => `opacity: ${t};${reduced ? '' : ` transform: translateY(${(1 - t) * -4}px);`}`,
     };
   }
+
+  function mobileLayout() {
+    return typeof window !== 'undefined' && window.matchMedia('(max-width: 48rem)').matches;
+  }
+
+  async function openMobilePanel() {
+    mobilePanelOpen = true;
+    if (!mobileLayout()) return;
+    await tick();
+    reviewPanel?.focusBack();
+  }
+
+  async function closeMobilePanel() {
+    mobilePanelOpen = false;
+    if (!mobileLayout()) return;
+    await tick();
+    reviewQueue?.focusSelected();
+  }
 </script>
 
 <section class:mobile-panel-open={mobilePanelOpen} class="review-inbox" aria-label="Open review inbox">
   {#if error}<output class="error" role="alert">{error}</output>{/if}
   {#if rows.length}
     <div class="review-inbox-queue">
-      <ReviewQueue bind:selectedId {rows} {total} {loading} {money} {accountName} on:select={() => mobilePanelOpen = true} on:more={onLoadMore} />
+      <ReviewQueue bind:this={reviewQueue} bind:selectedId {rows} {total} {loading} {money} {accountName} on:select={openMobilePanel} on:more={onLoadMore} />
     </div>
     {#key selectedId}
       <div class="review-inbox-detail" in:panelEnter out:panelExit>
         <ReviewPanel
+          bind:this={reviewPanel}
           row={selected}
           {categories}
           {accounts}
@@ -66,7 +88,7 @@
           {candidates}
           {candidateLabel}
           {confirmLabel}
-          on:back={() => mobilePanelOpen = false}
+          on:back={closeMobilePanel}
           on:propose={(event) => onPropose(event.detail)}
           on:confirm={(event) => onConfirm(event.detail)}
           on:complete={(event) => onComplete(event.detail)}

@@ -48,6 +48,19 @@ test('uses a reduced-motion-safe Svelte panel transition', async () => {
   assert.match(inbox, /prefers-reduced-motion: reduce/);
 });
 
+test('moves focus between the mobile queue and panel', async () => {
+  const [inbox, queue, panel] = await Promise.all([
+    source('../frontend/src/routes/Inbox.svelte'),
+    source('../frontend/src/components/reviews/ReviewQueue.svelte'),
+    source('../frontend/src/components/reviews/ReviewPanel.svelte'),
+  ]);
+
+  assert.match(inbox, /reviewPanel\?\.focusBack\(\)/);
+  assert.match(inbox, /reviewQueue\?\.focusSelected\(\)/);
+  assert.match(queue, /export function focusSelected\(\)/);
+  assert.match(panel, /export function focusBack\(\)/);
+});
+
 test('keeps queued-page loads stable while confirmations settle', async () => {
   const helper = await import('../frontend/src/lib/review-page-stability.js');
   const stability = helper.createReviewPageStability();
