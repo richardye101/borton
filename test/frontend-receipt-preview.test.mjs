@@ -3,13 +3,18 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 
 test('chat receipt attachment opens a dismissible image preview without removing it', async () => {
-  const app = await readFile(new URL('../frontend/src/App.svelte', import.meta.url), 'utf8');
-  const css = await readFile(new URL('../frontend/src/app.css', import.meta.url), 'utf8');
+  const [app, drawer, preview, css] = await Promise.all([
+    readFile(new URL('../frontend/src/App.svelte', import.meta.url), 'utf8'),
+    readFile(new URL('../frontend/src/components/ChatDrawer.svelte', import.meta.url), 'utf8'),
+    readFile(new URL('../frontend/src/components/ReceiptPreview.svelte', import.meta.url), 'utf8'),
+    readFile(new URL('../frontend/src/app.css', import.meta.url), 'utf8'),
+  ]);
   assert.match(app, /let receiptPreviewOpen = false;/);
-  assert.match(app, /on:click=\{\(\) => receiptPreviewOpen = true\}/);
-  assert.match(app, /on:click\|stopPropagation=\{clearPendingReceipt\}/);
-  assert.match(app, /class="receipt-preview-modal"/);
-  assert.match(app, /class="chat-input-wrap"/);
+  assert.match(app, /onPreview=\{\(\) => receiptPreviewOpen = true\}/);
+  assert.match(drawer, /on:click=\{onPreview\}/);
+  assert.match(drawer, /on:click\|stopPropagation=\{onRemoveReceipt\}/);
+  assert.match(preview, /class="receipt-preview-modal"/);
+  assert.match(drawer, /class="chat-input-wrap"/);
   assert.match(css, /width:min\(34rem,calc\(100vw - 2rem\)\)/);
   assert.match(css, /height:min\(70vh,calc\(100vh - 2rem\)\);min-width:0;min-height:0/);
   assert.match(css, /\.receipt-preview-modal img\{display:block;width:100%;height:100%/);
@@ -31,11 +36,14 @@ test('shows Plaid Link exit errors while refreshing Connections', async () => {
 });
 
 test('tracks the connection currently syncing without using the Link busy state', async () => {
-  const app = await readFile(new URL('../frontend/src/App.svelte', import.meta.url), 'utf8');
+  const [app, connections] = await Promise.all([
+    readFile(new URL('../frontend/src/App.svelte', import.meta.url), 'utf8'),
+    readFile(new URL('../frontend/src/routes/Connections.svelte', import.meta.url), 'utf8'),
+  ]);
   assert.match(app, /let plaidSyncing = new Set\(\);/);
   assert.match(app, /if \(isPlaidSyncing\(connection\.id\)\) return;/);
   assert.match(app, /plaidSyncing = new Set\(plaidSyncing\)\.add\(connection\.id\);/);
   assert.doesNotMatch(app, /async function syncPlaid\(connection\) \{ try \{ plaidBusy/);
-  assert.match(app, /disabled=\{isPlaidSyncing\(connection\.id\) \|\| !connection\.accounts\.some\(\(account\) => account\.actualAccountId\)\}/);
-  assert.match(app, /on:click=\{\(\) => savePlaidMapping\(connection\)\} disabled=\{isPlaidSyncing\(connection\.id\)\}/);
+  assert.match(connections, /disabled=\{isSyncing\(connection\.id\) \|\| !connection\.accounts\.some\(\(account\) => account\.actualAccountId\)\}/);
+  assert.match(connections, /on:click=\{\(\) => onSaveMapping\(connection\)\} disabled=\{isSyncing\(connection\.id\)\}/);
 });

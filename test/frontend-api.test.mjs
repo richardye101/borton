@@ -181,9 +181,9 @@ test('uses SPA navigation only for unmodified primary clicks', () => {
 });
 
 test('keeps Reviews actions out of the title area', async () => {
-  const app = await fs.readFile(new URL('../frontend/src/App.svelte', import.meta.url), 'utf8');
-  assert.match(app, /class="reviews-heading"/);
-  assert.match(app, /class="reviews-tools"/);
+  const reviews = await fs.readFile(new URL('../frontend/src/routes/Reviews.svelte', import.meta.url), 'utf8');
+  assert.match(reviews, /class="reviews-heading"/);
+  assert.match(reviews, /class="reviews-tools"/);
 });
 
 test('shows the signed-in account and version in the desktop sidebar', async () => {
@@ -232,18 +232,19 @@ test('distinguishes an accepted generated category from an edited category', asy
 });
 
 test('opens a completed review’s matched Actual transaction and exposes its details', async () => {
-  const [app, api] = await Promise.all([
+  const [app, reviews, api] = await Promise.all([
     fs.readFile(new URL('../frontend/src/App.svelte', import.meta.url), 'utf8'),
+    fs.readFile(new URL('../frontend/src/routes/Reviews.svelte', import.meta.url), 'utf8'),
     fs.readFile(new URL('../frontend/src/lib/api-client.js', import.meta.url), 'utf8'),
   ]);
   assert.match(app, /function matchedReviewTransactionId/);
   assert.match(api, /\/api\/transactions\?transactionId=/);
-  assert.match(app, /Matched Actual transaction/);
+  assert.match(reviews, /Matched Actual transaction/);
   assert.match(app, /function editMatchedReviewTransaction/);
-  assert.match(app, /Open & edit/);
-  assert.match(app, /class="review-detail-facts"/);
-  assert.match(app, /<dt>Account<\/dt><dd>\{reviewDetail\.account\}/);
-  assert.match(app, /<dt>Category<\/dt><dd>\{reviewDetail\.category/);
+  assert.match(reviews, /Open & edit/);
+  assert.match(reviews, /class="review-detail-facts"/);
+  assert.match(reviews, /<dt>Account<\/dt><dd>\{detail\.account\}/);
+  assert.match(reviews, /<dt>Category<\/dt><dd>\{detail\.category/);
 });
 
 test('can queue a transaction for review later without changing its note', async () => {
@@ -259,10 +260,13 @@ test('does not claim a duplicate review-later reminder was saved again', async (
 });
 
 test('lets an open review-later item be completed from its expanded row', async () => {
-  const app = await fs.readFile(new URL('../frontend/src/App.svelte', import.meta.url), 'utf8');
-  assert.match(app, /row\.source === 'manual'/);
-  assert.match(app, /class:review-expandable=\{true\} class:review-selected=\{reviewDetailId === row\.id\}/);
-  assert.match(app, /resolveReview\(row, 'complete'\)/);
+  const [app, reviews] = await Promise.all([
+    fs.readFile(new URL('../frontend/src/App.svelte', import.meta.url), 'utf8'),
+    fs.readFile(new URL('../frontend/src/routes/Reviews.svelte', import.meta.url), 'utf8'),
+  ]);
+  assert.match(reviews, /row\.source === 'manual'/);
+  assert.match(reviews, /class:review-expandable=\{true\} class:review-selected=\{detailId === row\.id\}/);
+  assert.match(app, /onComplete=\{\(row\) => resolveReview\(row, 'complete'\)\}/);
 });
 
 test('offers Review later from reusable transaction rows', async () => {
@@ -287,11 +291,14 @@ test('shows an action-oriented empty state for Reviews instead of an empty table
 });
 
 test('lets the completed Reviews view audit and display verified historical imports', async () => {
-  const app = await fs.readFile(new URL('../frontend/src/App.svelte', import.meta.url), 'utf8');
+  const [app, reviews] = await Promise.all([
+    fs.readFile(new URL('../frontend/src/App.svelte', import.meta.url), 'utf8'),
+    fs.readFile(new URL('../frontend/src/routes/Reviews.svelte', import.meta.url), 'utf8'),
+  ]);
   assert.match(app, /auditHistoricalReviews/);
   assert.match(app, /\/api\/reviews\/audit-history/);
-  assert.match(app, /Review past imports/);
-  assert.match(app, /Already imported/);
+  assert.match(reviews, /Review past imports/);
+  assert.match(reviews, /Already imported/);
 });
 
 test('renders the desktop sidebar navigation', async () => {
@@ -303,16 +310,22 @@ test('renders the desktop sidebar navigation', async () => {
 });
 
 test('keeps the Reviews table and empty state reactive to loaded rows', async () => {
-  const app = await fs.readFile(new URL('../frontend/src/App.svelte', import.meta.url), 'utf8');
+  const [app, reviews] = await Promise.all([
+    fs.readFile(new URL('../frontend/src/App.svelte', import.meta.url), 'utf8'),
+    fs.readFile(new URL('../frontend/src/routes/Reviews.svelte', import.meta.url), 'utf8'),
+  ]);
   assert.match(app, /\$: \{ reviewsData; reviewFilters; reviewSort; displayedReviews = filteredReviews\(\); \}/);
-  assert.match(app, /#each displayedReviews as row/);
+  assert.match(reviews, /#each rows as row/);
   assert.match(app, /displayedReviews\.length === 0/);
 });
 
 test('shows a staged AI suggestion and lets the owner choose category and note before import', async () => {
-  const app = await fs.readFile(new URL('../frontend/src/App.svelte', import.meta.url), 'utf8');
-  assert.match(app, /Suggested category/);
-  assert.match(app, /Import with changes/);
+  const [app, reviews] = await Promise.all([
+    fs.readFile(new URL('../frontend/src/App.svelte', import.meta.url), 'utf8'),
+    fs.readFile(new URL('../frontend/src/routes/Reviews.svelte', import.meta.url), 'utf8'),
+  ]);
+  assert.match(reviews, /Suggested category/);
+  assert.match(reviews, /Import with changes/);
   assert.match(app, /categoryId: category\.id/);
   assert.match(app, /reviewDraft\.note/);
 });

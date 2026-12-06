@@ -8,8 +8,6 @@
   import { isUnmodifiedPrimaryClick, pathForRoute } from './lib/router.js';
   import { createRouteState } from './lib/routes.js';
   import { itemName, matchItem } from './lib/expense-form.js';
-  import Picker from './lib/Picker.svelte';
-  import DictationButton from './lib/DictationButton.svelte';
   import RouteOutlet from './routes/RouteOutlet.svelte';
   import TransactionRoute from './routes/TransactionRoute.svelte';
   import CategoryPlan from './routes/CategoryPlan.svelte';
@@ -18,6 +16,12 @@
   import Accounts from './routes/Accounts.svelte';
   import Shared from './routes/Shared.svelte';
   import Inbox from './routes/Inbox.svelte';
+  import Reviews from './routes/Reviews.svelte';
+  import Connections from './routes/Connections.svelte';
+  import Add from './routes/Add.svelte';
+  import Check from './routes/Check.svelte';
+  import ChatDrawer from './components/ChatDrawer.svelte';
+  import ReceiptPreview from './components/ReceiptPreview.svelte';
 
   let csrf = '';
   const api = createApiClient(request, () => csrf);
@@ -43,7 +47,6 @@
   let chatOpen = false;
   let chatTab = 'chat';
   let chatText = '';
-  let chatImageInput;
   let receiptLoading = false;
   let pendingReceipt = null;
   let pendingReceiptPreview = '';
@@ -1119,34 +1122,60 @@
           {splitSummary}
         />
           {:else if view === 'reviews'}
-            <section class="card reviews-page">
-              <div class="reviews-heading"><h2>Reviews</h2><p class="muted">Imported transactions and receipts wait here until you decide.</p></div>
-              <div class="reviews-tools"><label class="receipt-upload">{reviewUploading ? 'Queueing…' : 'Upload receipts'}<input type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif" multiple disabled={reviewUploading} on:change={uploadReviewReceipts}></label><select bind:value={reviewsStatus} on:change={loadReviews} aria-label="Review status"><option value="open">Open</option><option value="completed">Completed</option><option value="all">All</option></select>{#if reviewsStatus === 'completed'}<button class="secondary" on:click={auditHistoricalReviews} disabled={reviewAuditing}>{reviewAuditing ? 'Checking…' : 'Review past imports'}</button>{/if}<button class="secondary" on:click={loadReviews}>Refresh</button></div>
-              <form class="review-search" on:submit|preventDefault={loadReviews}><input bind:value={reviewQuery} placeholder="Search merchant, account, or institution"><button>Search</button></form>
-              {#if reviewsError}<output class="error">{reviewsError}</output>{/if}{#if reviewAuditNotice}<output class="muted">{reviewAuditNotice}</output>{/if}
-              <table class="transactions reviews-table">
-                <thead><tr><th><button class="column-sort" on:click={() => toggleReviewSort('date')}>Date {reviewSortIndicator('date')}</button></th><th><button class="column-sort" on:click={() => toggleReviewSort('merchant')}>Merchant {reviewSortIndicator('merchant')}</button></th><th><button class="column-sort" on:click={() => toggleReviewSort('account')}>Account {reviewSortIndicator('account')}</button></th><th>Source</th><th>Suggestion</th><th class="amount"><button class="column-sort" on:click={() => toggleReviewSort('amount')}>Amount {reviewSortIndicator('amount')}</button></th><th></th></tr><tr class="column-filters"><th><input bind:value={reviewFilters.date} placeholder="Filter" aria-label="Filter review date"></th><th><input bind:value={reviewFilters.merchant} placeholder="Filter" aria-label="Filter review merchant"></th><th><input bind:value={reviewFilters.account} placeholder="Filter" aria-label="Filter review account"></th><th><input bind:value={reviewFilters.source} placeholder="Filter" aria-label="Filter review source"></th><th></th><th><input bind:value={reviewFilters.amount} placeholder="Filter" aria-label="Filter review amount"></th><th></th></tr></thead>
-                <tbody>{#each displayedReviews as row}{@const transactionId = matchedReviewTransactionId(row)}
-                  <tr class:review-expandable={true} class:review-selected={reviewDetailId === row.id} on:click={(event) => handleReviewRowClick(event, row)}><td>{row.date || '—'}</td><td>{row.merchant || 'Receipt image'}</td><td>{row.account || '—'}</td><td>{row.institution || (row.source === 'manual' ? 'Review later' : row.source)}</td><td>{#if row.suggestion?.status === 'ready'}<span class="review-match">{row.suggestion.category}</span>{:else if transactionId}<button class="review-match review-match-button" on:click|stopPropagation={() => openReviewDetail(row)}>{row.source === 'manual' ? 'Follow up' : row.historical ? 'Already imported' : 'Matched'} <span>↗</span></button>{:else}<span class="muted">{row.suggestion?.status === 'unavailable' ? 'Choose manually' : 'Thinking…'}</span>{/if}</td><td class="amount">{row.amountCents == null ? '—' : money(Math.abs(row.amountCents))}</td><td class="review-actions">{#if isImportedReview(row) && row.status !== 'completed'}{#if row.source === 'plaid' && row.candidates?.[0]}<button class="secondary" on:click|stopPropagation={() => resolveReview(row, 'merge', row.candidates[0].id)}>Merge</button>{/if}<button class="secondary" on:click|stopPropagation={() => openReviewDetail(row)}>Review</button><button class="secondary" on:click|stopPropagation={() => resolveReview(row, 'ignore')}>Ignore</button>{/if}</td></tr>
-                  {#if reviewDetailId === row.id}<tr class="review-detail"><td colspan="7">{#if reviewDetailLoading}<span class="muted">Loading transaction…</span>{:else if reviewDetail}<section class="review-detail-card"><div><span class="eyebrow">{row.source === 'manual' ? 'Review later' : 'Matched Actual transaction'}</span><strong>{reviewDetail.merchant}</strong><dl class="review-detail-facts"><div><dt>Date</dt><dd>{reviewDetail.date}</dd></div><div><dt>Account</dt><dd>{reviewDetail.account}</dd></div><div><dt>Category</dt><dd>{reviewDetail.category || 'Uncategorized'}</dd></div></dl><div class="review-detail-note"><span>Transaction note</span><p class:muted={!reviewDetail.note}>{reviewDetail.note || 'No note'}</p></div></div><div class="review-detail-actions"><strong>{money(Math.abs(reviewDetail.amountCents))}</strong><button class="secondary review-open-edit" on:click={() => show('home', { transactionId: reviewDetail.id })}>Open & edit</button></div></section>{:else if isImportedReview(row) && row.status !== 'completed'}<section class="review-detail-card review-import-card"><div><span class="eyebrow">Imported transaction</span><strong>{row.merchant}</strong><dl class="review-detail-facts"><div><dt>Date</dt><dd>{row.date}</dd></div><div><dt>Account</dt><dd>{row.account}</dd></div><div><dt>Amount</dt><dd>{money(Math.abs(row.amountCents))}</dd></div></dl>{#if row.suggestion?.status === 'ready'}<p class="review-suggestion"><strong>Suggested category</strong> {row.suggestion.category}{#if row.suggestion.reason} — {row.suggestion.reason}{/if}</p>{:else if row.suggestion?.status === 'unavailable'}<p class="muted">No suggestion available. Choose one below.</p>{:else}<p class="muted">Finding a category suggestion…</p>{/if}</div><form class="review-import-form" on:submit|preventDefault={() => importReviewedTransaction(row)}><Picker label="Category" items={categories} bind:value={reviewDraft.category} placeholder="Choose a category" required /><label>Note<textarea bind:value={reviewDraft.note} rows="2" placeholder="Optional note"></textarea></label><div><button>Import with changes</button><button type="button" class="secondary" on:click={() => resolveReview(row, 'ignore')}>Ignore</button></div></form></section>{:else}<output class="error">{reviewDetailError || 'Could not load the matched transaction.'}</output>{/if}</td></tr>{/if}
-                {:else}<tr><td colspan="7" class="muted">Nothing needs review.</td></tr>{/each}</tbody>
-              </table>
-            </section>
+            <Reviews
+              rows={displayedReviews}
+              {categories}
+              {money}
+              uploading={reviewUploading}
+              auditing={reviewAuditing}
+              error={reviewsError}
+              auditNotice={reviewAuditNotice}
+              bind:status={reviewsStatus}
+              bind:query={reviewQuery}
+              bind:filters={reviewFilters}
+              detailId={reviewDetailId}
+              detail={reviewDetail}
+              {reviewDetailLoading}
+              detailError={reviewDetailError}
+              bind:draft={reviewDraft}
+              isImported={isImportedReview}
+              matchedTransactionId={matchedReviewTransactionId}
+              reviewSortIndicator={reviewSortIndicator}
+              onUpload={uploadReviewReceipts}
+              onStatusChange={loadReviews}
+              onAudit={auditHistoricalReviews}
+              onRefresh={loadReviews}
+              onSearch={loadReviews}
+              onSort={toggleReviewSort}
+              onOpenDetail={openReviewDetail}
+              onResolve={resolveReview}
+              onImport={importReviewedTransaction}
+              onOpenEdit={editMatchedReviewTransaction}
+            />
       {:else if view === 'connections'}
-        <section class="card connections-page"><div class="toolbar page-toolbar"><div><h2>Connections</h2><p class="muted">Choose which bank accounts Borton imports.</p></div>{#if plaidData?.configured}<button on:click={() => plaidLink()} disabled={plaidBusy}>Connect account</button>{/if}</div>{#if plaidError}<output class="error">{plaidError}</output>{/if}{#if plaidData && !plaidData.configured}<p class="muted">Plaid is not configured on this server yet.</p>{:else if plaidData}{#each plaidData.connections as connection}<article class="connection-card"><header><div><h3>{connection.institution}</h3><small>{connection.status === 'reconnect_needed' ? 'Reconnect needed' : connection.lastSyncedAt ? `Last synced ${new Date(connection.lastSyncedAt).toLocaleString()}` : 'Choose accounts to import'}</small></div><div>{#if connection.status === 'reconnect_needed'}<button on:click={() => plaidLink(connection.id)} disabled={plaidBusy}>Reconnect</button>{:else}<button class="secondary" on:click={() => syncPlaid(connection)} disabled={isPlaidSyncing(connection.id) || !connection.accounts.some((account) => account.actualAccountId)}>{isPlaidSyncing(connection.id) ? 'Syncing…' : 'Sync now'}</button>{/if}<button class="secondary" on:click={() => disconnectPlaid(connection)}>Disconnect</button></div></header><div class="connection-map">{#each connection.accounts as account}<label>{account.name}{#if account.mask} · ••••{account.mask}{/if}<select bind:value={account.actualAccountId}><option value="">Don't import</option>{#each plaidData.actualAccounts as actualAccount}<option value={actualAccount.id}>{actualAccount.name}</option>{/each}</select></label>{/each}</div><button on:click={() => savePlaidMapping(connection)} disabled={isPlaidSyncing(connection.id)}>Save accounts</button>{#if connection.lastError}<output class="error">{connection.lastError}</output>{/if}</article>{:else}<p class="muted">No connected accounts yet.</p>{/each}{/if}</section>
+        <Connections
+          data={plaidData}
+          error={plaidError}
+          busy={plaidBusy}
+          isSyncing={isPlaidSyncing}
+          onLink={plaidLink}
+          onSaveMapping={savePlaidMapping}
+          onSync={syncPlaid}
+          onDisconnect={disconnectPlaid}
+        />
       {:else if view === 'shared'}
         <Shared data={sharedData} {hideAmounts} {money} balanceLabel={balanceLabel} entryLabel={entryLabel} balancePercent={sharedBalancePercent} onToggleAmounts={toggleAmounts} onRefresh={loadShared} />
       {:else if view === 'add'}
-        <section class="card"><h2>Review expenses</h2>{#if batch.length}<section class="batch">{#each batch as row, index (row.clientId)}<article class="receipt"><label>Merchant<input bind:value={row.merchant}></label><label>Amount<input bind:value={row.amount} inputmode="decimal"></label><label>Date<input bind:value={row.date} type="date"></label><Picker label="Paid from" items={accounts} bind:value={row.account} placeholder="Search accounts" /><Picker label="Category" items={categories} bind:value={row.category} placeholder="Search categories" /><label class="receipt-note notes-field">Notes<textarea bind:value={row.note} rows="2"></textarea><DictationButton bind:value={row.note} {csrf} /></label>{#if row.duplicates?.length}<label class="duplicate-choice">Likely duplicate <input bind:checked={row.duplicateAcknowledged} type="checkbox"> intentionally new</label>{/if}</article>{/each}</section><button on:click={saveBatch}>Save expenses</button>{#if quickError}<output class="error">{quickError}</output>{/if}{:else}<p class="muted">Use Check an expense to upload a receipt, or add one from Home.</p>{/if}</section>
+        <Add bind:batch {accounts} {categories} {csrf} error={quickError} onSave={saveBatch} />
       {:else if view === 'check'}
-        <section class="card"><h2>Check an expense</h2><p>Upload a receipt or ask Chat when you only remember part of it.</p><form on:submit|preventDefault={extractReceipt}><input name="image" type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif" required><button>Read receipt</button>{#if quickError}<output class="error">{quickError}</output>{/if}</form><details><summary>Enter known details</summary><button on:click={addExpenseInChat}>Add in Chat</button></details></section>
+        <Check error={quickError} onExtract={extractReceipt} onAddInChat={addExpenseInChat} />
       {/if}
       </RouteOutlet>
     </section>
     {#if editNotice}<aside class="edit-notice" role="status"><span>{editNotice.text}</span>{#if editNotice.transactionId}<button class="secondary" on:click={viewSavedTransaction}>View transaction</button>{/if}</aside>{/if}
     {#if reviewLaterTransaction}<button class="review-later-scrim" aria-label="Close review later" on:click={closeReviewLater}></button><dialog class="review-later-modal" open aria-modal="true" aria-labelledby="review-later-title"><button class="secondary review-later-close" type="button" on:click={closeReviewLater} aria-label="Close review later">×</button><span class="eyebrow">Review later</span><h2 id="review-later-title">{reviewLaterTransaction.merchant}</h2><p class="muted">{money(Math.abs(reviewLaterTransaction.amountCents))} · {reviewLaterTransaction.date}</p><form class="review-later-form" on:submit|preventDefault={saveReviewLater}><label for="review-later-note">Reminder<input id="review-later-note" bind:value={reviewLaterNote} placeholder="Waiting for repayment"></label><div><button disabled={reviewLaterBusy}>{reviewLaterBusy ? 'Saving…' : 'Save for later'}</button><button type="button" class="secondary" on:click={closeReviewLater}>Cancel</button></div></form></dialog>{/if}
-    {#if receiptPreviewOpen && pendingReceiptPreview}<button class="receipt-preview-scrim" aria-label="Close receipt preview" on:click={() => receiptPreviewOpen = false}></button><dialog class="receipt-preview-modal" open aria-label="Receipt preview"><button class="secondary" on:click={() => receiptPreviewOpen = false} aria-label="Close receipt preview">×</button><img src={pendingReceiptPreview} alt="Receipt preview"></dialog>{/if}
-    {#if chatOpen}<button class="chat-scrim" aria-label="Close chat" on:click={() => chatOpen = false}></button><section class="chat" aria-label="Borton chat"><header class="chat-header"><div><strong>Borton</strong><small>Private budget assistant</small></div><button class="chat-close" on:click={() => chatOpen = false} aria-label="Close chat">×</button></header><nav class="chat-tabs"><button class:active={chatTab === 'chat'} on:click={() => chatTab = 'chat'}>Chat</button><button class:active={chatTab === 'queue'} on:click={() => chatTab = 'queue'}>Activity{#if assistantJobs.filter((job) => ['queued', 'processing', 'retry'].includes(job.status)).length}<span>{assistantJobs.filter((job) => ['queued', 'processing', 'retry'].includes(job.status)).length}</span>{/if}</button></nav>{#if chatTab === 'chat'}<div class="messages">{#each [...assistantJobs].reverse() as job}<article class="chat-thread"><div class="message user">{job.text}</div>{#if job.status === 'complete'}<div class="message assistant">{job.response}</div>{:else}<small class:failed={job.status === 'failed'} class="message-status">{queueLabel(job)}</small>{/if}</article>{:else}<div class="chat-empty"><strong>Ask Borton anything</strong><span>It can check receipts, find duplicates, and stage bulk changes for confirmation.</span></div>{/each}</div>{#if quickError}<output class="error chat-error">{quickError}</output>{/if}{#if receiptLoading}<small class="chat-receipt-status">Reading receipt…</small>{/if}<form class="chat-composer" on:paste|capture={pasteChatReceipt} on:submit|preventDefault={submitChat}><input class="sr-only" bind:this={chatImageInput} type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif" on:change={extractChatReceipt}><div class:with-receipt={pendingReceipt} class="chat-input-wrap"><textarea id="chat-message" bind:value={chatText} rows="1" placeholder="Message Borton" on:keydown={(event) => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); void submitChat(); } }}></textarea>{#if pendingReceipt}<div class="chat-attachment"><button class="receipt-thumb" type="button" on:click={() => receiptPreviewOpen = true} aria-label="Preview receipt"><img src={pendingReceiptPreview} alt="Receipt preview"></button><button class="secondary" type="button" on:click|stopPropagation={clearPendingReceipt} aria-label="Remove receipt" title="Remove receipt">×</button></div>{/if}</div><button type="button" class="chat-photo" on:click={() => chatImageInput?.click()} aria-label="Upload receipt photo" title="Upload receipt photo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h4l1.5-2h5L16 7h4v12H4V7Z"/><circle cx="12" cy="13" r="3.5"/></svg></button><DictationButton bind:value={chatText} {csrf} /><button aria-label={pendingReceipt ? 'Read receipt' : 'Send message'} title={pendingReceipt ? 'Read receipt' : 'Send'} disabled={receiptLoading}>↑</button></form>{:else}<div class="message-activity">{#each assistantJobs as job}<article><div><strong>{job.status === 'complete' ? 'Delivered' : queueLabel(job)}</strong><small>{new Date(job.createdAt).toLocaleString()}</small></div><p>{job.text}</p>{#if job.response}<p class="activity-response">{job.response}</p>{/if}</article>{:else}<div class="chat-empty"><strong>No message activity yet</strong><span>Queued and completed web messages will appear here.</span></div>{/each}</div>{/if}</section>{/if}
+    {#if receiptPreviewOpen && pendingReceiptPreview}<ReceiptPreview preview={pendingReceiptPreview} onClose={() => receiptPreviewOpen = false} />{/if}
+    {#if chatOpen}<ChatDrawer bind:tab={chatTab} jobs={assistantJobs} bind:text={chatText} {csrf} error={quickError} {receiptLoading} {pendingReceipt} {pendingReceiptPreview} {queueLabel} onClose={() => chatOpen = false} onTabChange={(next) => chatTab = next} onSubmit={submitChat} onUpload={extractChatReceipt} onPreview={() => receiptPreviewOpen = true} onRemoveReceipt={clearPendingReceipt} />{/if}
         {#if view === 'reviews' && displayedReviews.length === 0}<section class="reviews-empty-state card"><div class="reviews-empty-icon">✓</div><div><span class="eyebrow">Reviews inbox</span><h2>All caught up</h2><p>New bank transactions and scanned receipts will land here before anything changes in Actual.</p></div><div class="reviews-empty-actions"><button on:click={auditHistoricalReviews} disabled={reviewAuditing}>{reviewAuditing ? 'Checking…' : 'Review past imports'}</button><button class="secondary" on:click={() => show('connections')}>Sync bank</button><label class="secondary receipt-upload">Upload receipts<input type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif" multiple disabled={reviewUploading} on:change={uploadReviewReceipts}></label></div></section>{/if}
   </main>
 {/if}
