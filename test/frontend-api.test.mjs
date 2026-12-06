@@ -482,3 +482,13 @@ test('offers named in-flow retry states for failed Home, Ledger, and Shared load
     assert.match(route, /on:click=\{onRetry\}>Retry<\/button>/);
   }
 });
+
+test('keeps focus during ordinary boot refreshes', async () => {
+  const app = await fs.readFile(new URL('../frontend/src/App.svelte', import.meta.url), 'utf8');
+
+  assert.match(app, /async function loadBoot\(\{ refreshView = true, announce = false \} = \{\}\)/);
+  assert.match(app, /if \(refreshView\) await applyView\(view, routeTransactionId\);\s+if \(announce\) await announceRoute\(/);
+  assert.match(app, /if \(session\.ok\) \{ csrf = \(await session\.json\(\)\)\.csrf; await loadBoot\(\{ announce: true \}\);/);
+  assert.match(app, /csrf = data\.csrf; await loadBoot\(\{ announce: true \}\); await loadAssistantJobs\(\);/);
+  assert.match(app, /await loadPlaid\(\); await loadBoot\(\);/);
+});

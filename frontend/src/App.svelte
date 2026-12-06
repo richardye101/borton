@@ -179,7 +179,7 @@
     void (async () => {
       try {
         const session = await fetch('/api/session');
-        if (session.ok) { csrf = (await session.json()).csrf; await loadBoot(); await loadAssistantJobs(); }
+        if (session.ok) { csrf = (await session.json()).csrf; await loadBoot({ announce: true }); await loadAssistantJobs(); }
       } catch (error) { loginError = `Could not restore your session: ${error.message || 'network error'}`; }
     })();
     const viewport = window.visualViewport;
@@ -240,15 +240,13 @@
     return `${date.year}-${date.month}-${date.day}`;
   }
 
-  async function loadBoot({ refreshView = true } = {}) {
+  async function loadBoot({ refreshView = true, announce = false } = {}) {
     const data = await api.bootstrap();
     boot = data;
     transactions = data.transactions; homeTransactions = data.transactions; recentUpdatedAt = new Date();
     signedIn = true;
-    if (refreshView) {
-      await applyView(view, routeTransactionId);
-      await announceRoute({ view, transactionId: routeTransactionId, accountId: routeAccountId });
-    }
+    if (refreshView) await applyView(view, routeTransactionId);
+    if (announce) await announceRoute({ view, transactionId: routeTransactionId, accountId: routeAccountId });
   }
 
   async function signIn() {
@@ -257,7 +255,7 @@
       const response = await fetch('/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ password: loginPassword }) });
       const data = await response.json();
       if (!response.ok) throw Error(data.error);
-      csrf = data.csrf; await loadBoot(); await loadAssistantJobs();
+      csrf = data.csrf; await loadBoot({ announce: true }); await loadAssistantJobs();
     } catch (error) { loginError = error.message; }
   }
 
