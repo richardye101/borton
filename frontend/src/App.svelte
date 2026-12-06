@@ -2,14 +2,19 @@
   import { version as appVersion } from '../../package.json';
   import { onMount, tick } from 'svelte';
   import { request } from './lib/api.js';
+  import { createApiClient } from './lib/api-client.js';
   import { createSummaryCache } from './lib/client-state.js';
   import { createReviewPageStability } from './lib/review-page-stability.js';
-  import { isUnmodifiedPrimaryClick, pathForRoute, routeFromPath } from './lib/router.js';
+  import { isUnmodifiedPrimaryClick, pathForRoute } from './lib/router.js';
+  import { createRouteState } from './lib/routes.js';
   import { itemName, matchItem } from './lib/expense-form.js';
   import Picker from './lib/Picker.svelte';
   import DictationButton from './lib/DictationButton.svelte';
+  import RouteOutlet from './routes/RouteOutlet.svelte';
 
   let csrf = '';
+  const api = createApiClient(request, () => csrf);
+  let routeState;
   let boot = null;
   let signedIn = false;
   let view = 'home';
@@ -118,7 +123,7 @@
     homeReviewsLoading = true; homeReviewError = '';
     try {
       const page = await homeReviewPageStability.loadPage(
-        (pageOffset) => request(`/api/reviews?status=open&offset=${pageOffset}&limit=${limit}&paged=true`, { csrf }),
+        (pageOffset) => api.homeReviews(pageOffset, limit),
         () => append ? homeReviews.length : offset
       );
       if (!Array.isArray(page?.rows) || !Number.isSafeInteger(page.total) || page.total < 0) throw new Error('The review queue returned an invalid page.');
@@ -159,17 +164,8 @@
 
   onMount(() => {
     hideAmounts = localStorage.getItem('borton-hide-amounts') === '1';
-    const applyBrowserRoute = () => {
-      const route = routeFromPath(window.location.pathname);
-      routeTransactionId = route.transactionId;
-      routeAccountId = route.accountId || '';
-      void applyView(route.view, route.transactionId, route.accountId || '');
-    };
-    const initialRoute = routeFromPath(window.location.pathname);
-    view = initialRoute.view;
-    routeTransactionId = initialRoute.transactionId;
-    routeAccountId = initialRoute.accountId || '';
-    window.addEventListener('popstate', applyBrowserRoute);
+    routeState = createRouteState(window, (route) => applyView(route.view, route.transactionId, route.accountId || ''));
+    routeState.start();
     void (async () => {
       try {
         const session = await fetch('/api/session');
@@ -187,7 +183,7 @@
     chatPoll = setInterval(() => { if (signedIn && chatOpen) void loadAssistantJobs(); }, 1500);
     return () => {
       clearInterval(chatPoll);
-      window.removeEventListener('popstate', applyBrowserRoute);
+      routeState?.stop();
       viewport?.removeEventListener('resize', updateViewport);
       viewport?.removeEventListener('scroll', updateViewport);
       document.documentElement.style.removeProperty('--borton-viewport-height');
@@ -235,7 +231,7 @@
   }
 
   async function loadBoot({ refreshView = true } = {}) {
-    const data = await request('/api/bootstrap', { csrf });
+    const data = await api.bootstrap();
     boot = data;
     transactions = data.transactions; recentUpdatedAt = new Date();
     signedIn = true;
@@ -263,12 +259,8 @@
     assistantJobs = [];
   }
 
-  function show(next, { transactionId = '', accountId = '', replace = false } = {}) {
-    routeTransactionId = transactionId;
-    routeAccountId = accountId;
-    const path = pathForRoute(next, transactionId, accountId);
-    window.history[replace ? 'replaceState' : 'pushState']({}, '', path);
-    return applyView(next, transactionId, accountId);
+  function show(next, options = {}) {
+    return routeState.navigate(next, options);
   }
 
   function navigate(event, next) {
@@ -295,7 +287,7 @@
   }
 
   async function openTransaction(transactionId) {
-    const rows = await request(`/api/transactions?transactionId=${encodeURIComponent(transactionId)}`, { csrf });
+    const rows = await api.transaction(transactionId);
     transactions = rows;
     highlightedTransactionId = transactionId;
     await tick();
@@ -306,7 +298,7 @@
     transactionDetail = null;
     transactionDetailError = '';
     try {
-      transactionDetail = (await request(`/api/transactions?transactionId=${encodeURIComponent(transactionId)}`, { csrf }))[0] || null;
+      transactionDetail = (await api.transaction(transactionId))[0] || null;
       if (!transactionDetail) transactionDetailError = 'This transaction is no longer available.';
     } catch (error) {
       transactionDetailError = error.message || 'Could not load this transaction.';
@@ -314,19 +306,19 @@
   }
 
   async function loadShared() {
-    sharedData = await request('/api/shared', { csrf });
+    sharedData = await api.shared();
   }
 
   async function loadAccounts() {
     accountsError = '';
-    try { accountsData = await request('/api/accounts', { csrf }); }
+    try { accountsData = await api.accounts(); }
     catch (error) { accountsError = error.message || 'Could not load accounts.'; }
   }
 
   async function loadCategoryPlan() {
     categoryPlanError = '';
     categoryPlanData = null;
-    try { categoryPlanData = await request(`/api/category-plan?month=${encodeURIComponent(categoryPlanMonth)}`, { csrf }); }
+    try { categoryPlanData = await api.categoryPlan(categoryPlanMonth); }
     catch (error) { categoryPlanError = error.message || 'Could not load the category plan.'; }
   }
 
@@ -334,17 +326,14 @@
     accountDetail = null;
     accountDetailError = '';
     try {
-      const [data, rows] = await Promise.all([
-        request('/api/accounts', { csrf }),
-        request(`/api/transactions?accountId=${encodeURIComponent(accountId)}&limit=50`, { csrf }),
-      ]);
+      const { accounts: data, transactions: rows } = await api.account(accountId);
       const account = data.accounts.find((candidate) => candidate.id === accountId);
       if (!account) { accountDetailError = 'This account is no longer available.'; return; }
       accountDetail = { ...account, transactions: rows };
     } catch (error) { accountDetailError = error.message || 'Could not load this account.'; }
   }
 
-  async function loadPlaid() { plaidError = ''; try { plaidData = await request('/api/plaid/connections', { csrf }); } catch (error) { plaidError = error.message; } }
+  async function loadPlaid() { plaidError = ''; try { plaidData = await api.connections(); } catch (error) { plaidError = error.message; } }
   function reviewActionValue(decision) { return decision?.action === 'merge' || decision?.action === 'attach' ? `${decision.action}:${decision.transactionId || ''}` : decision?.action || ''; }
   function normalizeHomeReview(row) {
     const decision = row.operation?.status === 'pending' ? row.operation.decision : row.proposal;
@@ -408,7 +397,7 @@
     try { await loadBoot({ refreshView: false }); } catch (error) { homeReviewError = error.message; }
     homeReviewBusyId = '';
   }
-  async function loadReviews() { reviewsError = ''; try { reviewsData = await request(`/api/reviews?status=${encodeURIComponent(reviewsStatus)}&query=${encodeURIComponent(reviewQuery)}`, { csrf }); if (reviewsStatus === 'open' && !reviewQuery && reviewsData.length === 0) { const completed = await request('/api/reviews?status=completed', { csrf }); if (completed.some((row) => row.historical)) { reviewsStatus = 'completed'; reviewsData = completed; } } } catch (error) { reviewsError = error.message; } }
+  async function loadReviews() { reviewsError = ''; try { reviewsData = await api.reviews(reviewsStatus, reviewQuery); if (reviewsStatus === 'open' && !reviewQuery && reviewsData.length === 0) { const completed = await api.reviews('completed'); if (completed.some((row) => row.historical)) { reviewsStatus = 'completed'; reviewsData = completed; } } } catch (error) { reviewsError = error.message; } }
   function isImportedReview(row) { return ['plaid', 'legacy_import'].includes(row?.source); }
   function needsAttention(transactionId) { return homeAttentionTransactionIds.includes(transactionId); }
   function matchedReviewTransactionId(row) { return isImportedReview(row) && !['completed', 'needs_categorization'].includes(row.status) ? '' : row?.transactionId || row?.resolution?.transactionId || row?.candidates?.[0]?.id || ''; }
@@ -420,7 +409,7 @@
     reviewDetailId = row.id; reviewDetail = null; reviewDetailError = ''; reviewDraft = { id: row.id, category: suggested?.name || '', note: row.note || '' };
     if (!transactionId) return;
     reviewDetailLoading = true;
-    try { reviewDetail = (await request(`/api/transactions?transactionId=${encodeURIComponent(transactionId)}`, { csrf }))[0] || null; if (!reviewDetail) reviewDetailError = 'The matched transaction is no longer available.'; }
+    try { reviewDetail = (await api.transaction(transactionId))[0] || null; if (!reviewDetail) reviewDetailError = 'The matched transaction is no longer available.'; }
     catch (error) { reviewDetailError = error.message; }
     finally { reviewDetailLoading = false; }
   }
@@ -903,7 +892,7 @@
     summaryDetailFilters = null;
     hoveredMonth = null;
     let data = summaryCache.get(summaryPeriod);
-    if (!data || force) { data = await request(`/api/summary?period=${summaryPeriod}${force ? '&force=true' : ''}`, { csrf }); summaryCache.set(summaryPeriod, data); }
+    if (!data || force) { data = await api.summary(summaryPeriod, force); summaryCache.set(summaryPeriod, data); }
     summaryData = data; summaryUpdatedAt = new Date();
   }
 
@@ -985,6 +974,7 @@
     <section class="main"><header><nav class="mobile-nav" aria-label="Main navigation"><a href={pathForRoute('home')} class:active={view === 'home'} aria-current={view === 'home' ? 'page' : undefined} on:click={(event) => navigate(event, 'home')}>Home</a><a href={pathForRoute('summary')} class:active={view === 'summary'} aria-current={view === 'summary' ? 'page' : undefined} on:click={(event) => navigate(event, 'summary')}>Summary</a><a href={pathForRoute('accounts')} class:active={view === 'accounts'} aria-current={view === 'accounts' ? 'page' : undefined} on:click={(event) => navigate(event, 'accounts')}>Accounts</a><a href={pathForRoute('shared')} class:active={view === 'shared'} aria-current={view === 'shared' ? 'page' : undefined} on:click={(event) => navigate(event, 'shared')}>Shared</a><a href={pathForRoute('reviews')} class:active={view === 'reviews'} aria-current={view === 'reviews' ? 'page' : undefined} on:click={(event) => navigate(event, 'reviews')}>Reviews</a><a href={pathForRoute('connections')} class:active={view === 'connections'} aria-current={view === 'connections' ? 'page' : undefined} on:click={(event) => navigate(event, 'connections')}>Connections</a></nav><div class="header-actions"><button class="logout-button" on:click={logout}>Log out</button><button class="queue-trigger" on:click={() => openChat('queue')} aria-label="Open message activity" title="Message activity"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6h14M5 12h14M5 18h9"/></svg></button><button class="chat-trigger" on:click={() => openChat('chat')} aria-label="Open chat" title="Chat"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11.5a7.5 7.5 0 0 1-8 7.5 8.6 8.6 0 0 1-3.2-.6L4 20l1.5-4.1A7.2 7.2 0 0 1 4 11.5 7.5 7.5 0 0 1 12 4a7.5 7.5 0 0 1 8 7.5Z"/><path d="M8 12h.01M12 12h.01M16 12h.01"/></svg></button></div></header>
 
       <div class="category-plan-link"><a href={pathForRoute('categories')} class:active={view === 'categories'} aria-current={view === 'categories' ? 'page' : undefined} on:click={(event) => navigate(event, 'categories')}>Category plan</a></div>
+      <RouteOutlet route={view}>
       {#if view === 'home'}
         {#if homeReviewError}<output class="error">{homeReviewError}</output>{/if}
         {#if homeReviewTotal}
@@ -1333,6 +1323,7 @@
       {:else if view === 'check'}
         <section class="card"><h2>Check an expense</h2><p>Upload a receipt or ask Chat when you only remember part of it.</p><form on:submit|preventDefault={extractReceipt}><input name="image" type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif" required><button>Read receipt</button>{#if quickError}<output class="error">{quickError}</output>{/if}</form><details><summary>Enter known details</summary><button on:click={addExpenseInChat}>Add in Chat</button></details></section>
       {/if}
+      </RouteOutlet>
     </section>
     {#if editNotice}<aside class="edit-notice" role="status"><span>{editNotice.text}</span>{#if editNotice.transactionId}<button class="secondary" on:click={viewSavedTransaction}>View transaction</button>{/if}</aside>{/if}
     {#if reviewLaterTransaction}<button class="review-later-scrim" aria-label="Close review later" on:click={closeReviewLater}></button><dialog class="review-later-modal" open aria-modal="true" aria-labelledby="review-later-title"><button class="secondary review-later-close" type="button" on:click={closeReviewLater} aria-label="Close review later">×</button><span class="eyebrow">Review later</span><h2 id="review-later-title">{reviewLaterTransaction.merchant}</h2><p class="muted">{money(Math.abs(reviewLaterTransaction.amountCents))} · {reviewLaterTransaction.date}</p><form class="review-later-form" on:submit|preventDefault={saveReviewLater}><label for="review-later-note">Reminder<input id="review-later-note" bind:value={reviewLaterNote} placeholder="Waiting for repayment"></label><div><button disabled={reviewLaterBusy}>{reviewLaterBusy ? 'Saving…' : 'Save for later'}</button><button type="button" class="secondary" on:click={closeReviewLater}>Cancel</button></div></form></dialog>{/if}

@@ -23,18 +23,24 @@ test('routes Connections as a first-class page', () => {
 test('routes Accounts as a first-class page with live balance data', async () => {
   assert.deepEqual(routeFromPath('/accounts'), { view: 'accounts', transactionId: '' });
   assert.equal(pathForRoute('accounts'), '/accounts');
-  const app = await fs.readFile(new URL('../frontend/src/App.svelte', import.meta.url), 'utf8');
+  const [app, api] = await Promise.all([
+    fs.readFile(new URL('../frontend/src/App.svelte', import.meta.url), 'utf8'),
+    fs.readFile(new URL('../frontend/src/lib/api-client.js', import.meta.url), 'utf8'),
+  ]);
   assert.match(app, /function loadAccounts\(\)/);
-  assert.match(app, /\/api\/accounts/);
+  assert.match(api, /\/api\/accounts/);
   assert.match(app, /class="accounts-page"/);
 });
 
 test('routes Category Plan as a first-class page backed by Actual budgets', async () => {
   assert.deepEqual(routeFromPath('/categories'), { view: 'categories', transactionId: '' });
   assert.equal(pathForRoute('categories'), '/categories');
-  const app = await fs.readFile(new URL('../frontend/src/App.svelte', import.meta.url), 'utf8');
+  const [app, api] = await Promise.all([
+    fs.readFile(new URL('../frontend/src/App.svelte', import.meta.url), 'utf8'),
+    fs.readFile(new URL('../frontend/src/lib/api-client.js', import.meta.url), 'utf8'),
+  ]);
   assert.match(app, /function loadCategoryPlan\(\)/);
-  assert.match(app, /\/api\/category-plan\?month=/);
+  assert.match(api, /\/api\/category-plan\?month=/);
   assert.match(app, /class="category-plan-page"/);
 });
 
@@ -44,9 +50,12 @@ test('routes an account to its dedicated detail page', () => {
 });
 
 test('loads an account detail page with its recent activity', async () => {
-  const app = await fs.readFile(new URL('../frontend/src/App.svelte', import.meta.url), 'utf8');
+  const [app, api] = await Promise.all([
+    fs.readFile(new URL('../frontend/src/App.svelte', import.meta.url), 'utf8'),
+    fs.readFile(new URL('../frontend/src/lib/api-client.js', import.meta.url), 'utf8'),
+  ]);
   assert.match(app, /function loadAccountDetail\(accountId\)/);
-  assert.match(app, /\/api\/transactions\?accountId=/);
+  assert.match(api, /\/api\/transactions\?accountId=/);
   assert.match(app, /class="account-detail"/);
   assert.match(app, /class:negative=\{row\.isExpense\}/);
   assert.match(app, /class="account-activity-row"[\s\S]*show\('transaction', \{ transactionId: row\.id \}\)/);
@@ -169,9 +178,12 @@ test('distinguishes an accepted generated category from an edited category', asy
 });
 
 test('opens a completed review’s matched Actual transaction and exposes its details', async () => {
-  const app = await fs.readFile(new URL('../frontend/src/App.svelte', import.meta.url), 'utf8');
+  const [app, api] = await Promise.all([
+    fs.readFile(new URL('../frontend/src/App.svelte', import.meta.url), 'utf8'),
+    fs.readFile(new URL('../frontend/src/lib/api-client.js', import.meta.url), 'utf8'),
+  ]);
   assert.match(app, /function matchedReviewTransactionId/);
-  assert.match(app, /\/api\/transactions\?transactionId=/);
+  assert.match(api, /\/api\/transactions\?transactionId=/);
   assert.match(app, /Matched Actual transaction/);
   assert.match(app, /function editMatchedReviewTransaction/);
   assert.match(app, /Open & edit/);
@@ -252,4 +264,82 @@ test('wires a category suggestion queue without directly importing Plaid transac
   const runtime = await fs.readFile(new URL('../web.mjs', import.meta.url), 'utf8');
   assert.match(runtime, /createCategorySuggestionQueue/);
   assert.match(runtime, /importTransactions: \(rows\) => reviews\.stagePlaid\(rows\)/);
+});
+
+test('keeps every public route in the route registry', async () => {
+  const { routeDefinitions } = await import('../frontend/src/lib/routes.js').catch(() => ({}));
+
+  assert.deepEqual(
+    routeDefinitions?.map(({ view, path }) => ({ view, path })),
+    [
+      { view: 'home', path: '/home' },
+      { view: 'home', path: '/home/transactions/:id' },
+      { view: 'summary', path: '/summary' },
+      { view: 'categories', path: '/categories' },
+      { view: 'accounts', path: '/accounts' },
+      { view: 'transaction', path: '/transactions/:id' },
+      { view: 'reviews', path: '/reviews' },
+      { view: 'connections', path: '/connections' },
+      { view: 'shared', path: '/shared' },
+      { view: 'add', path: '/add' },
+      { view: 'check', path: '/check' },
+    ]
+  );
+});
+
+test('navigates a deep link without losing its account identifier', async () => {
+  const { createRouteState } = await import('../frontend/src/lib/routes.js').catch(() => ({}));
+  const listeners = new Map();
+  const browser = {
+    location: { pathname: '/accounts/cash-1' },
+    history: { pushState: (_state, _title, path) => { browser.location.pathname = path; } },
+    addEventListener: (name, handler) => listeners.set(name, handler),
+    removeEventListener: (name) => listeners.delete(name),
+  };
+  const seen = [];
+  const state = createRouteState?.(browser, (route) => {
+    seen.push(route);
+    return route;
+  });
+
+  assert.deepEqual(state?.start(), { view: 'accounts', transactionId: '', accountId: 'cash-1' });
+  assert.deepEqual(state?.navigate('transaction', { transactionId: 'txn 42' }), { view: 'transaction', transactionId: 'txn 42' });
+  assert.equal(browser.location.pathname, '/transactions/txn%2042');
+  state?.stop();
+  assert.equal(listeners.has('popstate'), false);
+});
+
+test('waits for route data loading after navigation', async () => {
+  const { createRouteState } = await import('../frontend/src/lib/routes.js');
+  const browser = {
+    location: { pathname: '/home' },
+    history: { pushState: (_state, _title, path) => { browser.location.pathname = path; } },
+    addEventListener() {},
+    removeEventListener() {},
+  };
+  const loading = Promise.resolve('loaded');
+  const state = createRouteState(browser, () => loading);
+
+  assert.equal(state.navigate('summary'), loading);
+});
+
+test('loads route data through the shared API client with unchanged endpoints', async () => {
+  const { createApiClient } = await import('../frontend/src/lib/api-client.js').catch(() => ({}));
+  const calls = [];
+  const api = createApiClient?.(async (path, options) => {
+    calls.push({ path, options });
+    return path === '/api/accounts' ? { accounts: [{ id: 'cash-1' }] } : [];
+  }, () => 'csrf-token');
+
+  await api?.account('cash-1');
+  await api?.categoryPlan('2026-12');
+  await api?.transaction('txn 42');
+
+  assert.deepEqual(calls.map(({ path }) => path), [
+    '/api/accounts',
+    '/api/transactions?accountId=cash-1&limit=50',
+    '/api/category-plan?month=2026-12',
+    '/api/transactions?transactionId=txn%2042',
+  ]);
+  assert.ok(calls.every(({ options }) => options.csrf === 'csrf-token'));
 });
