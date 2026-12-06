@@ -1,0 +1,15 @@
+<h2>Dense Ledger + Review Inbox</h2>
+<p class="subtitle">Pick the interaction model that should lead the frontend refactor.</p>
+<div class="cards">
+  <div class="card" data-choice="split-inbox" onclick="toggleSelect(this)">
+    <div class="card-image">
+      <div class="mockup"><div class="mockup-header">Review Inbox</div><div class="mockup-body"><div class="mock-nav">Open 214 · Reviewed 38 · Needs Info 7</div><div style="display:grid;grid-template-columns:42% 58%;min-height:260px"><div class="mock-sidebar">Food Banks&nbsp;&nbsp;$10.00<br><br><strong>Dollarama&nbsp;&nbsp;$7.58</strong><br><br>Walmart&nbsp;&nbsp;$21.93<br><br>No Frills&nbsp;&nbsp;$32.64</div><div class="mock-content"><h3>Dollarama</h3><p>Wealthsimple VIP · $7.58</p><input class="mock-input" value="snacks: freeze dried strawberries" readonly><div style="display:flex;gap:12px;margin-top:16px"><input class="mock-input" value="Groceries" readonly><input class="mock-input" value="No Split" readonly></div><button class="mock-button" style="margin-top:18px">Import Transaction</button></div></div></div></div>
+    </div><div class="card-body"><h3>Split Inbox</h3><p>Dense queue at left; one focused review at right. Best for processing many imports.</p></div>
+  </div>
+  <div class="card" data-choice="ledger-first" onclick="toggleSelect(this)">
+    <div class="card-image">
+      <div class="mockup"><div class="mockup-header">Home</div><div class="mockup-body"><div class="mock-nav">Needs Attention 214 <button class="mock-button">Review Next</button></div><div style="margin-top:14px"><strong>Dollarama</strong> · Wealthsimple VIP <span style="float:right">$7.58</span></div><div style="margin-top:10px"><strong>Walmart</strong> · Wealthsimple VIP <span style="float:right">$21.93</span></div><hr><h3>Recent Expenses</h3><div style="font-size:12px">DATE MERCHANT ACCOUNT CATEGORY AMOUNT</div><div style="margin-top:12px">2026-11-02 Metrolinx Scotia Visa Transit $20.00</div><div style="margin-top:10px">2026-11-01 No Frills Scotia Visa Groceries $55.09</div></div></div>
+    </div><div class="card-body"><h3>Ledger First</h3><p>History remains the home screen. Reviews open one at a time in a side panel.</p></div>
+  </div>
+</div>
+<p class="subtitle">Click a direction, then tell me what feels right or wrong. <a href="http://localhost:57430/?key=001297b623fa43b91aaa4f276fdae5ef814be56f80f93acf464b429f2c9cf9f1">Open mockups</a></p>
