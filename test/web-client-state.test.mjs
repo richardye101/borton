@@ -14,7 +14,7 @@ test('reuses cached summaries until refresh or an expense write clears them', ()
 
 test('maps page and transaction URLs to stable client routes', () => {
   assert.deepEqual(routeFromPath('/summary'), { view: 'summary', transactionId: '' });
-  assert.deepEqual(routeFromPath('/home/transactions/txn-42'), { view: 'home', transactionId: 'txn-42' });
+  assert.deepEqual(routeFromPath('/home/transactions/txn-42'), { view: 'ledger', transactionId: 'txn-42' });
   assert.equal(pathForRoute('home', 'txn-42'), '/home/transactions/txn-42');
   assert.equal(pathForRoute('shared'), '/shared');
   assert.equal(pathForRoute('unknown'), '/home');

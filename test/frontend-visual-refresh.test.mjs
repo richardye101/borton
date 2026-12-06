@@ -29,3 +29,16 @@ test('shared design components compile for desktop and compact navigation fixtur
   assert.match(tokens, /body\s*\{[^}]*font-family/);
   assert.match(tokens, /prefers-reduced-motion: no-preference/);
 });
+
+test('cutover removes styles for the replaced review queue', async () => {
+  const css = await source('app.css');
+
+  for (const selector of ['attention-list', 'attention-row', 'attention-review-form', 'attention-pagination', 'review-keyboard-hint', 'ai-suggestion']) {
+    assert.doesNotMatch(css, new RegExp(`\\.${selector}\\b`));
+  }
+});
+
+test('reviews keep merchant, amount, and actions readable on a phone', async () => {
+  const css = await source('app.css');
+  assert.match(css, /\.reviews-table tbody>tr\.review-expandable\{display:grid/);
+});
