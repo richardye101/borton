@@ -1,22 +1,31 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import test from 'node:test';
+import { compile } from 'svelte/compiler';
 
-test('uses the refreshed application shell and visual tokens', async () => {
-  const [app, css] = await Promise.all([
-    fs.readFile(new URL('../frontend/src/App.svelte', import.meta.url), 'utf8'),
-    fs.readFile(new URL('../frontend/src/app.css', import.meta.url), 'utf8'),
+const root = new URL('../frontend/src/', import.meta.url);
+
+async function source(path) {
+  return fs.readFile(new URL(path, root), 'utf8');
+}
+
+test('shared design components compile for desktop and compact navigation fixtures', async () => {
+  const [shell, surface, tokens] = await Promise.all([
+    source('lib/components/AppShell.svelte'),
+    source('lib/components/SectionSurface.svelte'),
+    source('lib/design/tokens.css'),
   ]);
 
-  assert.match(app, /class="app-shell"/);
-  assert.match(app, /class="workspace-nav"/);
-  assert.match(css, /--borton-ink/);
-  assert.match(css, /\.app-shell\{/);
-  assert.match(css, /\.quick-add\{/);
-  assert.match(css, /\.summary-total::before\{/);
-  assert.match(css, /\.shared-person header strong\{/);
-  assert.match(css, /\.transactions \.column-filters\{/);
-  assert.match(css, /\.quick-add \.notes-field\{/);
-  assert.match(app, /class="transaction-detail"/);
-  assert.match(css, /\.transaction-detail-heading\{/);
+  for (const [name, component] of [['AppShell', shell], ['SectionSurface', surface]]) {
+    const result = compile(component, { generate: 'client' });
+    assert.equal(result.warnings.length, 0, `${name} should compile without warnings`);
+  }
+
+  assert.match(shell, /<nav aria-label="Main navigation">/);
+  assert.match(shell, /class="app-shell-account"/);
+  assert.match(shell, /class="app-shell-mobile-nav"/);
+  assert.match(surface, /<section/);
+  assert.match(tokens, /--space-4:/);
+  assert.match(tokens, /body\s*\{[^}]*font-family/);
+  assert.match(tokens, /prefers-reduced-motion: no-preference/);
 });

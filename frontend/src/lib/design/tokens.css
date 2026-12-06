@@ -1,0 +1,70 @@
+:root {
+  --font-sans: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+
+  --color-canvas: #f7faf8;
+  --color-surface: #ffffff;
+  --color-surface-muted: #f3f7f4;
+  --color-surface-accent: #e9f4ee;
+  --color-text: #172a22;
+  --color-text-muted: #687b71;
+  --color-border: #dce6e0;
+  --color-accent: #176d4f;
+  --color-accent-strong: #0f563c;
+  --color-focus: #0b6e4f;
+  --color-danger: #a14132;
+
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.5rem;
+  --space-6: 2rem;
+  --space-7: 3rem;
+
+  --radius-sm: 0.375rem;
+  --radius-md: 0.625rem;
+  --radius-lg: 0.875rem;
+  --radius-pill: 999px;
+
+  --shadow-raised: 0 8px 24px rgb(23 42 34 / 0.08);
+  --transition-fast: 150ms;
+  --transition-standard: 200ms;
+  --ease-out: cubic-bezier(0.2, 0, 0, 1);
+  --shell-mobile-height: 3.75rem;
+}
+
+html {
+  color: var(--color-text);
+  background: var(--color-canvas);
+  font-family: var(--font-sans);
+}
+
+body {
+  min-block-size: 100dvh;
+  margin: 0;
+  background: var(--color-canvas);
+  font-family: var(--font-sans);
+}
+
+.motion-orient {
+  transition: opacity var(--transition-fast) ease-out;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .motion-orient {
+    transition-property: opacity, transform;
+  }
+
+  .motion-orient[data-orientation="entering"] {
+    opacity: 0;
+    transform: translateY(0.5rem);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+  }
+}
