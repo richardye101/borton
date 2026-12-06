@@ -7,11 +7,11 @@ test('turns extracted receipts into editable rows with duplicate candidates', as
     async bootstrap() { return { accounts: [{ id: 'a1', name: 'Visa' }], categories: [{ id: 'c1', name: 'General' }], transactions: [] }; },
     async checkDuplicates() { return [{ id: 'existing', merchant: 'Coffee', amountCents: 500 }]; },
   };
-  const extractor = { async extractImage() { return { receipts: [{ merchant: 'Coffee', date: '2026-10-24', total: 5, card_last4: '1234', line_items: ['Coffee'] }] }; } };
+  const extractor = { async extractImage() { return { receipts: [{ merchant: 'Coffee', date: '2026-10-24', total: 5, card_last4: '1234', line_items: [{ name: 'Coffee', total: 4.5 }] }] }; } };
   const app = createWebApplication({ actual, extractor, cardmap: { byLast4: { 1234: 'Visa' } }, fallbackCategory: 'General' });
   const result = await app.extract({ buffer: Buffer.from('image'), mime: 'image/jpeg' });
   assert.equal(result.rows.length, 1);
-  assert.deepEqual(result.rows[0], { clientId: result.rows[0].clientId, merchant: 'Coffee', amountCents: 500, date: '2026-10-24', accountId: 'a1', categoryId: 'c1', note: 'Coffee', duplicateAcknowledged: false, duplicates: [{ id: 'existing', merchant: 'Coffee', amountCents: 500 }], status: 'check_required' });
+  assert.deepEqual(result.rows[0], { clientId: result.rows[0].clientId, merchant: 'Coffee', amountCents: 500, date: '2026-10-24', accountId: 'a1', categoryId: 'c1', note: 'Coffee', receiptItems: [{ label: 'Coffee', amountCents: 450 }, { label: 'Tax and fees', amountCents: 50 }], duplicateAcknowledged: false, duplicates: [{ id: 'existing', merchant: 'Coffee', amountCents: 500 }], status: 'check_required' });
 });
 
 test('queues receipt extraction instead of calling the provider in the request', async () => {
@@ -31,6 +31,20 @@ test('queues audio transcription instead of calling the provider in the request'
   const app = createWebApplication({ actual: {}, extractor: {}, aiQueue: { enqueue(job) { calls.push(job); return { id: 'audio-job', status: 'queued' }; } } });
   assert.deepEqual(await app.transcribe({ buffer: Buffer.from('note'), mime: 'audio/webm' }), { id: 'audio-job', status: 'queued' });
   assert.deepEqual(calls, [{ type: 'transcription', priority: 'interactive', payload: { mime: 'audio/webm' }, artifact: { name: 'audio', buffer: Buffer.from('note') } }]);
+});
+
+test('exposes the current account balances without folding them into bootstrap', async () => {
+  const actual = { async accounts() { return { accounts: [{ id: 'cash', balanceCents: 41262 }] }; } };
+  const app = createWebApplication({ actual, extractor: {} });
+
+  assert.deepEqual(await app.accounts(), { accounts: [{ id: 'cash', balanceCents: 41262 }] });
+});
+
+test('exposes a monthly category plan from Actual without budget mutations', async () => {
+  const actual = { async categoryPlan({ month }) { return { month, categories: [] }; } };
+  const app = createWebApplication({ actual, extractor: {} });
+
+  assert.deepEqual(await app.categoryPlan({ month: '2026-12' }), { month: '2026-12', categories: [] });
 });
 
 test('passes the visible screen context to Borton', async () => {

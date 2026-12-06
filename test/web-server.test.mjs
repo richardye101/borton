@@ -37,7 +37,7 @@ test('serves static assets and guards API routes with login, session and CSRF', 
   fs.writeFileSync(path.join(staticDir, 'index.html'), '<main>Borton</main>');
   fs.writeFileSync(path.join(staticDir, 'client-state.mjs'), 'export const Borton = true;');
   const auth = createWebAuth({ password: 'password', sessionSecret: 'secret secret secret secret' });
-  const app = { bootstrap: async () => ({ transactions: [] }), summary: async (query) => ({ days: Number(query.days), totalCents: 1234 }), transcribe: async ({ buffer, mime }) => ({ text: `${mime}:${buffer.toString()}` }), editTransaction: async (payload) => ({ status: 'complete', id: payload.id }), assistantMessages: async () => [{ id: 'job-1', text: 'Classify these', status: 'complete', response: 'Plan ready' }], plaidConnections: async () => ({ configured: true, connections: [] }), plaidSync: async ({ id }) => ({ id, added: 1 }), reviews: async (query) => query.paged === 'true' ? { rows: [{ id: 'plaid:one', status: query.status }], total: 41, attentionTransactionIds: ['actual-1'] } : [{ id: 'plaid:one', status: query.status }], resolveReview: async ({ id, resolution }) => ({ id, status: 'completed', resolution }), resolveCategorization: async ({ transactionId }) => ({ resolved: transactionId === 'actual-1' ? 1 : 0 }), stageReviewLater: async (payload) => ({ id: payload.transactionId, status: 'later' }), uploadReceipts: async ({ files }) => ({ rows: files.map((file) => ({ mime: file.mime, bytes: file.buffer.length })) }), auditReviewHistory: async () => ({ scanned: 2, matched: 1, staged: 1, existing: 0 }), resetImportedTuitionCategory: async () => ({ staged: 1, existing: 0 }) };
+  const app = { bootstrap: async () => ({ transactions: [] }), accounts: async () => ({ accounts: [{ id: 'cash', balanceCents: 41262 }] }), summary: async (query) => ({ days: Number(query.days), totalCents: 1234 }), transcribe: async ({ buffer, mime }) => ({ text: `${mime}:${buffer.toString()}` }), editTransaction: async (payload) => ({ status: 'complete', id: payload.id }), assistantMessages: async () => [{ id: 'job-1', text: 'Classify these', status: 'complete', response: 'Plan ready' }], plaidConnections: async () => ({ configured: true, connections: [] }), plaidSync: async ({ id }) => ({ id, added: 1 }), reviews: async (query) => query.paged === 'true' ? { rows: [{ id: 'plaid:one', status: query.status }], total: 41, attentionTransactionIds: ['actual-1'] } : [{ id: 'plaid:one', status: query.status }], resolveReview: async ({ id, resolution }) => ({ id, status: 'completed', resolution }), resolveCategorization: async ({ transactionId }) => ({ resolved: transactionId === 'actual-1' ? 1 : 0 }), stageReviewLater: async (payload) => ({ id: payload.transactionId, status: 'later' }), uploadReceipts: async ({ files }) => ({ rows: files.map((file) => ({ mime: file.mime, bytes: file.buffer.length })) }), auditReviewHistory: async () => ({ scanned: 2, matched: 1, staged: 1, existing: 0 }), resetImportedTuitionCategory: async () => ({ staged: 1, existing: 0 }) };
   app.proposeReview = async ({ id, instruction }) => ({ id, instruction });
   app.confirmReview = async ({ id, proposalId, resolution }) => ({ id, proposalId, resolution });
   const groupCalls = [];
@@ -75,6 +75,7 @@ test('serves static assets and guards API routes with login, session and CSRF', 
     const bootstrap = await request(port, { path: '/api/bootstrap', headers: { cookie } });
     assert.equal(bootstrap.status, 200);
     assert.deepEqual(JSON.parse(bootstrap.body), { transactions: [] });
+    assert.deepEqual(JSON.parse((await request(port, { path: '/api/accounts', headers: { cookie } })).body), { accounts: [{ id: 'cash', balanceCents: 41262 }] });
     const assistantMessages = await request(port, { path: '/api/assistant/messages', headers: { cookie } });
     assert.deepEqual(JSON.parse(assistantMessages.body), [{ id: 'job-1', text: 'Classify these', status: 'complete', response: 'Plan ready' }]);
     assert.deepEqual(JSON.parse((await request(port, { path: '/api/plaid/connections', headers: { cookie } })).body), { configured: true, connections: [] });
@@ -136,6 +137,15 @@ test('issues an automatic session only to configured trusted WireGuard remotes',
   });
   await withServer({ auth, app: {}, staticDir: os.tmpdir(), allowedRemote: ['127.0.0.1'], trustedRemotes: ['10.88.111.5'] }, async (port) => {
     assert.equal((await request(port, { path: '/api/session' })).status, 401);
+  });
+});
+
+test('serves the authenticated category plan endpoint', async () => {
+  const auth = createWebAuth({ password: 'password', sessionSecret: 'secret secret secret secret' });
+  await withServer({ auth, app: { categoryPlan: async ({ month }) => ({ month, categories: [] }) }, staticDir: os.tmpdir(), allowedRemote: ['127.0.0.1'] }, async (port) => {
+    const login = await request(port, { method: 'POST', path: '/login', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ password: 'password' }) });
+    const cookie = login.headers['set-cookie'][0].split(';')[0];
+    assert.deepEqual(JSON.parse((await request(port, { path: '/api/category-plan?month=2026-12', headers: { cookie } })).body), { month: '2026-12', categories: [] });
   });
 });
 

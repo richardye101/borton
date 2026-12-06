@@ -42,7 +42,12 @@
   let hideAmounts = false;
   let summaryPeriod = '90';
   let summaryData = null;
+  let categoryPlanData = null;
+  let categoryPlanError = '';
+  let categoryPlanMonth = today().slice(0, 7);
   let sharedData = null;
+  let accountsData = null;
+  let accountsError = '';
   let plaidData = null;
   let plaidError = '';
   let plaidBusy = false;
@@ -92,13 +97,20 @@
   let editNotice = null;
   let noticeTimer = null;
   let routeTransactionId = '';
+  let routeAccountId = '';
   let highlightedTransactionId = '';
   let searchTimer = null;
+  let transactionDetail = null;
+  let transactionDetailError = '';
+  let accountDetail = null;
+  let accountDetailError = '';
+  let tableFilters = { date: '', merchant: '', account: '', category: '', amount: '' };
   let tableSort = { key: 'date', direction: 'desc' };
   let splittingId = null;
   let splitPerson = '';
   let splitMode = 'equal';
   let splitShares = [{ person: '', value: '' }];
+  let splitItems = [];
   let detailLoadVersion = 0;
   const summaryCache = createSummaryCache();
   async function loadHomeReviews(offset = 0, { append = false, limit = HOME_REVIEW_PAGE_SIZE } = {}) {
@@ -149,11 +161,13 @@
     const applyBrowserRoute = () => {
       const route = routeFromPath(window.location.pathname);
       routeTransactionId = route.transactionId;
-      void applyView(route.view, route.transactionId);
+      routeAccountId = route.accountId || '';
+      void applyView(route.view, route.transactionId, route.accountId || '');
     };
     const initialRoute = routeFromPath(window.location.pathname);
     view = initialRoute.view;
     routeTransactionId = initialRoute.transactionId;
+    routeAccountId = initialRoute.accountId || '';
     window.addEventListener('popstate', applyBrowserRoute);
     void (async () => {
       try {
@@ -210,6 +224,8 @@
   function monthLongLabel(month) { return new Intl.DateTimeFormat('en-CA', { month: 'long', year: 'numeric' }).format(new Date(`${month}-15T12:00:00Z`)); }
   function periodLabel(period) { return period === 'all' ? 'All time' : period === '365' ? 'Last 12 months' : `Last ${period} days`; }
   function categoryColor(row) { return categoryColorMap.get(row.id) || '#7e89bb'; }
+  function categoryPlanPercent(row) { return row.budgetedCents > 0 ? Math.min(100, Math.round((row.spentCents / row.budgetedCents) * 100)) : 0; }
+  function splitSharePercent(share, totalCents) { return totalCents > 0 ? Math.round((Math.abs(share.amountCents) / totalCents) * 100) : 0; }
 
   function today() {
     const parts = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Toronto', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date());
@@ -246,11 +262,12 @@
     assistantJobs = [];
   }
 
-  function show(next, { transactionId = '', replace = false } = {}) {
+  function show(next, { transactionId = '', accountId = '', replace = false } = {}) {
     routeTransactionId = transactionId;
-    const path = pathForRoute(next, transactionId);
+    routeAccountId = accountId;
+    const path = pathForRoute(next, transactionId, accountId);
     window.history[replace ? 'replaceState' : 'pushState']({}, '', path);
-    return applyView(next, transactionId);
+    return applyView(next, transactionId, accountId);
   }
 
   function navigate(event, next) {
@@ -259,15 +276,19 @@
     void show(next);
   }
 
-  async function applyView(next, transactionId = '') {
+  async function applyView(next, transactionId = '', accountId = '') {
     view = next;
     routeTransactionId = transactionId;
+    routeAccountId = accountId;
     summaryDetail = null;
     highlightedTransactionId = '';
     if (!signedIn) return;
     if (next === 'home') { if (transactionId) await openTransaction(transactionId); await loadHomeReviews(); }
+    if (next === 'transaction') await loadTransactionDetail(transactionId);
     if (next === 'summary') await loadSummary();
+    if (next === 'categories') await loadCategoryPlan();
     if (next === 'shared') await loadShared();
+    if (next === 'accounts') { if (accountId) await loadAccountDetail(accountId); else await loadAccounts(); }
     if (next === 'connections') await loadPlaid();
     if (next === 'reviews') await loadReviews();
   }
@@ -280,8 +301,46 @@
     document.getElementById(`transaction-${transactionId}`)?.scrollIntoView({ block: 'center' });
   }
 
+  async function loadTransactionDetail(transactionId) {
+    transactionDetail = null;
+    transactionDetailError = '';
+    try {
+      transactionDetail = (await request(`/api/transactions?transactionId=${encodeURIComponent(transactionId)}`, { csrf }))[0] || null;
+      if (!transactionDetail) transactionDetailError = 'This transaction is no longer available.';
+    } catch (error) {
+      transactionDetailError = error.message || 'Could not load this transaction.';
+    }
+  }
+
   async function loadShared() {
     sharedData = await request('/api/shared', { csrf });
+  }
+
+  async function loadAccounts() {
+    accountsError = '';
+    try { accountsData = await request('/api/accounts', { csrf }); }
+    catch (error) { accountsError = error.message || 'Could not load accounts.'; }
+  }
+
+  async function loadCategoryPlan() {
+    categoryPlanError = '';
+    categoryPlanData = null;
+    try { categoryPlanData = await request(`/api/category-plan?month=${encodeURIComponent(categoryPlanMonth)}`, { csrf }); }
+    catch (error) { categoryPlanError = error.message || 'Could not load the category plan.'; }
+  }
+
+  async function loadAccountDetail(accountId) {
+    accountDetail = null;
+    accountDetailError = '';
+    try {
+      const [data, rows] = await Promise.all([
+        request('/api/accounts', { csrf }),
+        request(`/api/transactions?accountId=${encodeURIComponent(accountId)}&limit=50`, { csrf }),
+      ]);
+      const account = data.accounts.find((candidate) => candidate.id === accountId);
+      if (!account) { accountDetailError = 'This account is no longer available.'; return; }
+      accountDetail = { ...account, transactions: rows };
+    } catch (error) { accountDetailError = error.message || 'Could not load this account.'; }
   }
 
   async function loadPlaid() { plaidError = ''; try { plaidData = await request('/api/plaid/connections', { csrf }); } catch (error) { plaidError = error.message; } }
@@ -423,6 +482,10 @@
 
   function balanceLabel(person) { return person.balanceCents >= 0 ? `${person.name} owes you` : `You owe ${person.name}`; }
   function entryLabel(entry) { return entry.direction === 'they_owe_you' ? 'They owe you' : 'You owe them'; }
+  function sharedBalancePercent(balanceCents) {
+    const highest = Math.max(...(sharedData?.people || []).map((person) => Math.abs(person.balanceCents)), 1);
+    return Math.max(4, Math.round((Math.abs(balanceCents) / highest) * 100));
+  }
   function splitSummary(row) {
     if (row.sharedDebt) return row.sharedDebt;
     if (row.debt) return row.debt;
@@ -546,6 +609,7 @@
     splitMode = 'equal';
     splitPerson = owner;
     splitShares = [{ person: owner, value: '' }];
+    splitItems = [];
     editError = '';
   }
 
@@ -554,6 +618,7 @@
     splitPerson = '';
     splitMode = 'equal';
     splitShares = [{ person: '', value: '' }];
+    splitItems = [];
   }
 
   function addSplitPerson() {
@@ -562,6 +627,17 @@
 
   function removeSplitPerson(index) {
     splitShares = splitShares.filter((_, current) => current !== index);
+  }
+
+  function addSplitItem() { splitItems = [...splitItems, { label: '', amount: '', shares: [{ person: '', amount: '' }] }]; }
+  function removeSplitItem(index) { splitItems = splitItems.filter((_, current) => current !== index); }
+  function addSplitItemShare(index) { splitItems[index].shares = [...splitItems[index].shares, { person: '', amount: '' }]; splitItems = [...splitItems]; }
+  function removeSplitItemShare(itemIndex, shareIndex) { splitItems[itemIndex].shares = splitItems[itemIndex].shares.filter((_, current) => current !== shareIndex); splitItems = [...splitItems]; }
+  function itemSplitPayload() {
+    return splitItems.map((item) => ({
+      label: item.label.trim(), amountCents: Math.round(Number(item.amount) * 100),
+      shares: item.shares.map((share) => ({ person: share.person.trim(), amountCents: Math.round(Number(share.amount) * 100) })),
+    }));
   }
 
   function splitPreview() {
@@ -639,7 +715,7 @@
 
   function viewSavedTransaction() {
     if (!editNotice?.transactionId) return;
-    show('home', { transactionId: editNotice.transactionId });
+    show('transaction', { transactionId: editNotice.transactionId });
     editNotice = null;
   }
 
@@ -671,14 +747,17 @@
 
   async function saveSplit() {
     const owner = splitOwner();
+    const items = splitItems.length ? itemSplitPayload() : null;
+    if (items && owner) { editError = 'Itemized splits are available for expenses paid from your own account.'; return; }
+    if (items && items.some((item) => !item.label || !Number.isSafeInteger(item.amountCents) || item.amountCents <= 0 || item.shares.some((share) => !share.person || !Number.isSafeInteger(share.amountCents) || share.amountCents <= 0))) { editError = 'Enter a name, amount, and person share for every item.'; return; }
     const shares = owner ? [{ person: owner, value: splitShares[0]?.value || '' }] : splitShares.map((share) => ({ person: share.person.trim(), value: share.value }));
-    if (!owner && shares.some((share) => !share.person)) { editError = 'Enter a person for every share.'; return; }
+    if (!items && !owner && shares.some((share) => !share.person)) { editError = 'Enter a person for every share.'; return; }
     const preview = splitPreview();
-    if (!preview || preview.yourCents <= 0 || (!owner && preview.ownCents <= 0)) { editError = owner ? 'Enter your share.' : 'Leave an amount for your share.'; return; }
+    if (!items && (!preview || preview.yourCents <= 0 || (!owner && preview.ownCents <= 0))) { editError = owner ? 'Enter your share.' : 'Leave an amount for your share.'; return; }
     const saved = await saveEdit({ refresh: false, notice: false, keepSplit: true });
     if (!saved) return;
     try {
-      const result = await request('/api/transactions/split', { csrf, method: 'POST', body: { id: saved.id, date: saved.date, accountId: saved.accountId, mode: splitMode, shares } });
+      const result = await request('/api/transactions/split', { csrf, method: 'POST', body: { id: saved.id, date: saved.date, accountId: saved.accountId, ...(items ? { items } : { mode: splitMode, shares }) } });
       summaryCache.clear();
       await refreshTransactionsAfterEdit(saved.source);
       const names = (result.shares || [{ person: result.person }]).map((share) => share.person).filter(Boolean).join(', ') || 'your contact';
@@ -702,7 +781,26 @@
     if (checked.rows.some((row) => row.status !== 'ready')) { batch = hydrate(checked.rows); show('add'); return false; }
     const result = await request('/api/batches/submit', { csrf, method: 'POST', body: { requestId: crypto.randomUUID(), rows: checked.rows } });
     if (result.status !== 'complete') throw Error(result.error || result.status);
-    summaryCache.clear(); batch = []; quick = { merchant: '', amount: '', date: today(), account: '', category: '', note: '' }; await loadBoot(); return true;
+    const receiptRow = rows.length === 1 ? rows[0] : null;
+    summaryCache.clear(); batch = []; quick = { merchant: '', amount: '', date: today(), account: '', category: '', note: '' };
+    await loadBoot({ refreshView: false });
+    if (receiptRow?.receiptItems?.length) await startReceiptItemSplit(receiptRow, result);
+    else await show('home');
+    return true;
+  }
+
+  async function startReceiptItemSplit(row, result) {
+    const saved = result.rows?.find((candidate) => candidate.clientId === row.clientId);
+    const transaction = saved?.transactionId && boot?.transactions?.find((candidate) => candidate.id === saved.transactionId);
+    if (!transaction) { await show('home'); return; }
+    await show('home');
+    await editTransaction(transaction);
+    startSplit();
+    splitItems = row.receiptItems.map((item) => ({
+      label: item.label,
+      amount: (item.amountCents / 100).toFixed(2),
+      shares: [{ person: '', amount: '' }],
+    }));
   }
 
   async function addQuickExpense() {
@@ -880,14 +978,11 @@
     <section class="card login"><h1>Borton</h1><form on:submit|preventDefault={signIn}><input bind:value={loginPassword} type="password" placeholder="Password" required><button>Sign in</button>{#if loginError}<output class="error">{loginError}</output>{/if}</form></section>
   </main>
 {:else}
-  <main class="shell">
-    <aside class="sidebar">
-      <div class="sidebar-brand"><h1>Borton</h1><small>Synced {new Date(boot.syncedAt).toLocaleTimeString()}</small></div>
-      <nav aria-label="Main navigation"><span class="nav-heading">View</span><a href={pathForRoute('home')} class:active={view === 'home'} aria-current={view === 'home' ? 'page' : undefined} on:click={(event) => navigate(event, 'home')}>Home</a><a href={pathForRoute('summary')} class:active={view === 'summary'} aria-current={view === 'summary' ? 'page' : undefined} on:click={(event) => navigate(event, 'summary')}>Summary</a><a href={pathForRoute('shared')} class:active={view === 'shared'} aria-current={view === 'shared' ? 'page' : undefined} on:click={(event) => navigate(event, 'shared')}>Shared</a><a href={pathForRoute('reviews')} class:active={view === 'reviews'} aria-current={view === 'reviews' ? 'page' : undefined} on:click={(event) => navigate(event, 'reviews')}>Reviews</a><a href={pathForRoute('connections')} class:active={view === 'connections'} aria-current={view === 'connections' ? 'page' : undefined} on:click={(event) => navigate(event, 'connections')}>Connections</a><span class="nav-heading">Actions</span><button class="nav-action" class:active={view === 'add'} on:click={addExpenseInChat}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span>Add expense</span></button><button class="nav-action" class:active={view === 'check'} on:click={() => show('check')}><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6"/><path d="m16 16 4 4"/></svg><span>Check an expense</span></button></nav>
-      <footer class="sidebar-account"><span class="sidebar-avatar" aria-hidden="true">R</span><div><strong>Richard</strong><small>Signed In · v{appVersion}</small></div><button class="sidebar-logout" on:click={logout}>Log Out</button></footer>
-    </aside>
-    <section class="main"><header><nav class="mobile-nav" aria-label="Main navigation"><a href={pathForRoute('home')} class:active={view === 'home'} aria-current={view === 'home' ? 'page' : undefined} on:click={(event) => navigate(event, 'home')}>Home</a><a href={pathForRoute('summary')} class:active={view === 'summary'} aria-current={view === 'summary' ? 'page' : undefined} on:click={(event) => navigate(event, 'summary')}>Summary</a><a href={pathForRoute('shared')} class:active={view === 'shared'} aria-current={view === 'shared' ? 'page' : undefined} on:click={(event) => navigate(event, 'shared')}>Shared</a><a href={pathForRoute('reviews')} class:active={view === 'reviews'} aria-current={view === 'reviews' ? 'page' : undefined} on:click={(event) => navigate(event, 'reviews')}>Reviews</a><a href={pathForRoute('connections')} class:active={view === 'connections'} aria-current={view === 'connections' ? 'page' : undefined} on:click={(event) => navigate(event, 'connections')}>Connections</a></nav><div class="header-actions"><button class="logout-button" on:click={logout}>Log out</button><button class="queue-trigger" on:click={() => openChat('queue')} aria-label="Open message activity" title="Message activity"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6h14M5 12h14M5 18h9"/></svg></button><button class="chat-trigger" on:click={() => openChat('chat')} aria-label="Open chat" title="Chat"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11.5a7.5 7.5 0 0 1-8 7.5 8.6 8.6 0 0 1-3.2-.6L4 20l1.5-4.1A7.2 7.2 0 0 1 4 11.5 7.5 7.5 0 0 1 12 4a7.5 7.5 0 0 1 8 7.5Z"/><path d="M8 12h.01M12 12h.01M16 12h.01"/></svg></button></div></header>
+  <main class="app-shell">
+    <aside class="workspace-nav"><h1>Borton</h1><small>Synced {new Date(boot.syncedAt).toLocaleTimeString()}</small><nav aria-label="Main navigation"><span class="nav-heading">View</span><a href={pathForRoute('home')} class:active={view === 'home'} aria-current={view === 'home' ? 'page' : undefined} on:click={(event) => navigate(event, 'home')}>Home</a><a href={pathForRoute('summary')} class:active={view === 'summary'} aria-current={view === 'summary' ? 'page' : undefined} on:click={(event) => navigate(event, 'summary')}>Summary</a><a href={pathForRoute('accounts')} class:active={view === 'accounts'} aria-current={view === 'accounts' ? 'page' : undefined} on:click={(event) => navigate(event, 'accounts')}>Accounts</a><a href={pathForRoute('shared')} class:active={view === 'shared'} aria-current={view === 'shared' ? 'page' : undefined} on:click={(event) => navigate(event, 'shared')}>Shared</a><a href={pathForRoute('reviews')} class:active={view === 'reviews'} aria-current={view === 'reviews' ? 'page' : undefined} on:click={(event) => navigate(event, 'reviews')}>Reviews</a><a href={pathForRoute('connections')} class:active={view === 'connections'} aria-current={view === 'connections' ? 'page' : undefined} on:click={(event) => navigate(event, 'connections')}>Connections</a><span class="nav-heading">Actions</span><button class="nav-action" class:active={view === 'add'} on:click={addExpenseInChat}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span>Add expense</span></button><button class="nav-action" class:active={view === 'check'} on:click={() => show('check')}><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6"/><path d="m16 16 4 4"/></svg><span>Check an expense</span></button></nav><footer class="sidebar-account"><span class="sidebar-avatar" aria-hidden="true">R</span><div><strong>Richard</strong><small>Signed In · v{appVersion}</small></div><button class="sidebar-logout" on:click={logout}>Log Out</button></footer></aside>
+    <section class="main"><header><nav class="mobile-nav" aria-label="Main navigation"><a href={pathForRoute('home')} class:active={view === 'home'} aria-current={view === 'home' ? 'page' : undefined} on:click={(event) => navigate(event, 'home')}>Home</a><a href={pathForRoute('summary')} class:active={view === 'summary'} aria-current={view === 'summary' ? 'page' : undefined} on:click={(event) => navigate(event, 'summary')}>Summary</a><a href={pathForRoute('accounts')} class:active={view === 'accounts'} aria-current={view === 'accounts' ? 'page' : undefined} on:click={(event) => navigate(event, 'accounts')}>Accounts</a><a href={pathForRoute('shared')} class:active={view === 'shared'} aria-current={view === 'shared' ? 'page' : undefined} on:click={(event) => navigate(event, 'shared')}>Shared</a><a href={pathForRoute('reviews')} class:active={view === 'reviews'} aria-current={view === 'reviews' ? 'page' : undefined} on:click={(event) => navigate(event, 'reviews')}>Reviews</a><a href={pathForRoute('connections')} class:active={view === 'connections'} aria-current={view === 'connections' ? 'page' : undefined} on:click={(event) => navigate(event, 'connections')}>Connections</a></nav><div class="header-actions"><button class="logout-button" on:click={logout}>Log out</button><button class="queue-trigger" on:click={() => openChat('queue')} aria-label="Open message activity" title="Message activity"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6h14M5 12h14M5 18h9"/></svg></button><button class="chat-trigger" on:click={() => openChat('chat')} aria-label="Open chat" title="Chat"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11.5a7.5 7.5 0 0 1-8 7.5 8.6 8.6 0 0 1-3.2-.6L4 20l1.5-4.1A7.2 7.2 0 0 1 4 11.5 7.5 7.5 0 0 1 12 4a7.5 7.5 0 0 1 8 7.5Z"/><path d="M8 12h.01M12 12h.01M16 12h.01"/></svg></button></div></header>
 
+      <div class="category-plan-link"><a href={pathForRoute('categories')} class:active={view === 'categories'} aria-current={view === 'categories' ? 'page' : undefined} on:click={(event) => navigate(event, 'categories')}>Category plan</a></div>
       {#if view === 'home'}
         {#if homeReviewError}<output class="error">{homeReviewError}</output>{/if}
         {#if homeReviewTotal}
@@ -1046,7 +1141,7 @@
                     <td><button class="cell-edit" on:click={() => editTransaction(row, 'note')}>{row.note || '—'}</button></td>
                     <td class="amount"><button class="cell-edit" on:click={() => editTransaction(row, 'amount')}>{#if row.splitDetails?.length || row.sharedDebt}<small class="split-total">Total</small>{/if}{money(row.amountCents)}</button></td>
                     <td class="row-actions">
-                      <button class="row-action" on:click={() => editTransaction(row)} aria-label="Edit expense" title="Edit expense">✎</button>
+                      <button class="row-action" on:click={() => editTransaction(row)} aria-label="Edit expense" title="Edit expense"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4Z"/></svg></button>
                       <button class="row-action secondary" on:click={() => openReviewLater(row)} aria-label="Review later" title="Review later">◷</button>
                     </td>
                   {/if}
@@ -1058,7 +1153,7 @@
                     <td colspan="7">
                       <div>
                         <strong>{splitDirection()}</strong>
-                        <div class="split-mode" role="group" aria-label="Split method">
+                        {#if !splitItems.length}<div class="split-mode" role="group" aria-label="Split method">
                           <button class:pressed={splitMode === 'equal'} class="secondary" on:click={() => splitMode = 'equal'}>Equal</button>
                           <button class:pressed={splitMode === 'amount'} class="secondary" on:click={() => splitMode = 'amount'}>$</button>
                           <button class:pressed={splitMode === 'percent'} class="secondary" on:click={() => splitMode = 'percent'}>%</button>
@@ -1078,13 +1173,21 @@
                             {/each}
                             <button class="secondary split-add" on:click={addSplitPerson}>+ Person</button>
                           </div>
+                        {/if}{/if}
+                        {#if !splitOwner() && !splitItems.length}
+                          <button class="secondary split-items-trigger" on:click={addSplitItem}>Split by items</button>
+                        {:else if splitItems.length}
+                          <button class="secondary split-items-trigger" on:click={() => splitItems = []}>Use person-level split</button>
                         {/if}
-                        {#if preview}<small>You: {money(preview.yourCents)}</small>{/if}
+                        {#if preview && !splitItems.length}<small>You: {money(preview.yourCents)}</small>{/if}
                         <small>Use ✓ to save</small>
                         <button class="secondary" on:click={cancelSplit} aria-label="Cancel split">Cancel split</button>
                       </div>
                     </td>
                   </tr>
+                {/if}
+                {#if splittingId === row.id && splitItems.length}
+                  <tr class="split-items"><td colspan="7"><section><header><div><strong>Item allocations</strong><small>Each item can be shared with more than one person. Your remainder stays yours.</small></div><button class="secondary" on:click={addSplitItem}>Add item</button></header>{#each splitItems as item, itemIndex}<article><div class="split-item-core"><input bind:value={item.label} placeholder="Item" aria-label="Item name"><input bind:value={item.amount} inputmode="decimal" placeholder="0.00" aria-label="Item amount"></div><div class="split-item-shares">{#each item.shares as share, shareIndex}<div><input bind:value={share.person} placeholder="Person" aria-label="Person sharing {item.label || 'item'}"><input bind:value={share.amount} inputmode="decimal" placeholder="0.00" aria-label="Their share of {item.label || 'item'}">{#if item.shares.length > 1}<button class="secondary" on:click={() => removeSplitItemShare(itemIndex, shareIndex)} aria-label="Remove item share">×</button>{/if}</div>{/each}<button class="secondary" on:click={() => addSplitItemShare(itemIndex)}>+ Person</button></div><button class="secondary split-item-remove" on:click={() => removeSplitItem(itemIndex)}>Remove item</button></article>{/each}</section></td></tr>
                 {/if}
                 {#if splitSummary(row) && editingId !== row.id}
                   {@const sharing = splitSummary(row)}
@@ -1103,10 +1206,97 @@
             </tbody>
           </table>
         </section>
+      {:else if view === 'transaction'}
+        <section class="transaction-detail">
+          <button class="back-title" on:click={() => show('home')} aria-label="Back to transactions">← <span>Transactions</span></button>
+          {#if transactionDetail}
+            <div class="transaction-detail-heading">
+              <div><span class="eyebrow">Expense · {transactionDetail.category || 'Uncategorized'}</span><h2>{transactionDetail.merchant}</h2><p class="muted">{transactionDetail.date} · {transactionDetail.account}</p></div>
+              <strong>{money(Math.abs(transactionDetail.amountCents))}</strong>
+            </div>
+            <dl class="transaction-detail-facts">
+              <div><dt>Paid from</dt><dd>{transactionDetail.account}</dd></div>
+              <div><dt>Category</dt><dd>{transactionDetail.category || 'Uncategorized'}</dd></div>
+              <div><dt>Note</dt><dd>{transactionDetail.note || 'No note'}</dd></div>
+            </dl>
+            {#if transactionDetail.splitDetails?.length}
+              {@const sharedTotal = transactionDetail.splitDetails.reduce((total, share) => total + Math.abs(share.amountCents), 0)}
+              <section class="transaction-detail-split">
+                <div class="transaction-detail-split-heading"><div><h3>Shared split</h3><p class="muted">Recorded allocation for this expense.</p></div><div><span>Shared total</span><strong>{money(sharedTotal)}</strong></div></div>
+                <ol>{#each transactionDetail.splitDetails as share}<li><div><strong>{share.person}</strong><small>Recorded allocation · {splitSharePercent(share, sharedTotal)}% of shared total</small></div><strong>{money(Math.abs(share.amountCents))}</strong></li>{/each}</ol>
+              </section>
+            {/if}
+            {#if transactionDetail.itemSplit?.items?.length}
+              <section class="transaction-item-split">
+                <div><h3>Item breakdown</h3><p class="muted">The item allocation behind this shared expense.</p></div>
+                <ol>{#each transactionDetail.itemSplit.items as item}{@const sharedCents = item.shares.reduce((total, share) => total + share.amountCents, 0)}<li><div><strong>{item.label}</strong><small>{#each item.shares as share, index}{index ? ' · ' : ''}{share.person} {money(share.amountCents)}{/each}{#if item.amountCents > sharedCents} · You {money(item.amountCents - sharedCents)}{/if}</small></div><strong>{money(item.amountCents)}</strong></li>{/each}</ol>
+              </section>
+            {/if}
+            <button on:click={() => { editTransaction(transactionDetail); show('home', { transactionId: transactionDetail.id }); }}>Edit expense</button>
+          {:else if transactionDetailError}
+            <output class="error">{transactionDetailError}</output>
+          {:else}
+            <p class="muted">Loading transaction…</p>
+          {/if}
+        </section>
+      {:else if view === 'categories'}
+        <section class="category-plan-page">
+          <div class="category-plan-heading">
+            <div><span class="eyebrow">Category plan</span><h2>Plan and spending</h2><p class="muted">Budgeted in Actual, with this month’s Borton expenses beside it.</p></div>
+            <label>Month<input bind:value={categoryPlanMonth} type="month" on:change={loadCategoryPlan}></label>
+          </div>
+          {#if categoryPlanError}
+            <output class="error">{categoryPlanError}</output>
+          {:else if categoryPlanData}
+            <div class="category-plan-key"><span><i class="plan-budgeted"></i>Spent</span><span><i class="plan-remaining"></i>Remaining</span><small>Read-only — edit your plan in Actual.</small></div>
+            <div class="category-plan-list">
+              {#each categoryPlanData.categories as row (row.id)}
+                {@const percent = categoryPlanPercent(row)}
+                <article class:over-plan={row.remainingCents < 0}>
+                  <div class="category-plan-name"><span>{row.group}</span><h3>{row.name}</h3></div>
+                  <div class="category-plan-bar" aria-label={`${row.name}: ${money(row.spentCents)} spent of ${money(row.budgetedCents)}`}><i class="plan-budgeted" style={`width:${percent}%`}></i></div>
+                  <div class="category-plan-amounts"><span><small>Budgeted</small><strong>{money(row.budgetedCents)}</strong></span><span><small>Spent</small><strong>{money(row.spentCents)}</strong></span><span><small>{row.remainingCents < 0 ? 'Over plan' : 'Remaining'}</small><strong class:negative={row.remainingCents < 0}>{money(Math.abs(row.remainingCents))}</strong></span></div>
+                </article>
+              {:else}
+                <p class="muted">No active expense categories for this month.</p>
+              {/each}
+            </div>
+          {:else}
+            <p class="muted">Loading category plan…</p>
+          {/if}
+        </section>
       {:else if view === 'summary'}
         <section class="card"><div class="toolbar page-toolbar">{#if summaryDetail}<button class="back-title" on:click={() => { summaryDetail = null; summaryDetailFilters = null; }} aria-label="Back to summary">← <span>Summary</span></button>{:else}<h2>Summary</h2>{/if}<div class="toolbar-actions"><button class="icon-button" class:pressed={hideAmounts} on:click={toggleAmounts} aria-label={hideAmounts ? 'Show amounts' : 'Hide amounts'} title={hideAmounts ? 'Show amounts' : 'Hide amounts'}>{@html hideAmounts ? '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 3 18 18M10.6 10.6a2 2 0 0 0 2.8 2.8M9.9 5.1A10.8 10.8 0 0 1 12 4c5.2 0 8.8 5.1 9.8 8-0.4 1.1-1.2 2.6-2.5 4M6.2 6.2C4.2 7.8 2.8 10.2 2.2 12c1 2.9 4.6 8 9.8 8 1.3 0 2.5-.3 3.6-.8"/></svg>' : '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.2 12C3.2 9.1 6.8 4 12 4s8.8 5.1 9.8 8c-1 2.9-4.6 8-9.8 8S3.2 14.9 2.2 12Z"/><circle cx="12" cy="12" r="3"/></svg>' }</button><button class="icon-button" on:click={() => loadSummary(true)} aria-label="Refresh summary" title={summaryUpdatedAt ? `Updated ${summaryUpdatedAt.toLocaleString()}` : 'Refresh summary'}>↻</button>{#if summaryUpdatedAt}<small class="updated">Updated {summaryUpdatedAt.toLocaleString()}</small>{/if}</div></div>
           {#if summaryDetail}<div class="summary-detail-heading"><label>From<input bind:value={summaryDetailFilters.start} type="date" on:change={updateSummaryDetail}></label><label>To<input bind:value={summaryDetailFilters.end} type="date" on:change={updateSummaryDetail}></label><Picker label="Account" items={accounts} bind:value={detailAccount} placeholder="All accounts" on:change={() => { summaryDetailFilters.accountId = matchItem(accounts, detailAccount)?.id || ''; updateSummaryDetail(); }} /><Picker label="Category" items={categories} bind:value={detailCategory} placeholder="All categories" on:change={() => { summaryDetailFilters.categoryId = matchItem(categories, detailCategory)?.id || ''; updateSummaryDetail(); }} /><button class="secondary" on:click={updateSummaryDetail}>Apply</button></div><table class="transactions"><thead><tr><th><button class="column-sort" on:click={() => toggleSort('date')}>Date {sortIndicator('date')}</button></th><th><button class="column-sort" on:click={() => toggleSort('merchant')}>Merchant {sortIndicator('merchant')}</button></th><th><button class="column-sort" on:click={() => toggleSort('account')}>Account {sortIndicator('account')}</button></th><th><button class="column-sort" on:click={() => toggleSort('category')}>Category {sortIndicator('category')}</button></th><th>Notes</th><th class="amount"><button class="column-sort" on:click={() => toggleSort('amount')}>Amount {sortIndicator('amount')}</button></th><th class="row-actions"><span class="sr-only">Save or cancel</span></th></tr><tr class="column-filters"><th><input bind:value={tableFilters.date} aria-label="Filter date" placeholder="Filter"></th><th><input bind:value={tableFilters.merchant} aria-label="Filter merchant" placeholder="Filter"></th><th><input bind:value={tableFilters.account} aria-label="Filter account" placeholder="Filter"></th><th><input bind:value={tableFilters.category} aria-label="Filter category" placeholder="Filter"></th><th></th><th><input bind:value={tableFilters.amount} aria-label="Filter amount" placeholder="Filter"></th><th></th></tr></thead><tbody>{#each filteredRows(summaryDetail) as row}<tr id={`transaction-${row.id}`} class:editing={editingId === row.id} class:highlighted={highlightedTransactionId === row.id}>{#if editingId === row.id}<td><input id={`edit-${row.id}-date`} bind:value={edit.date} type="date" aria-label="Date"></td><td><input id={`edit-${row.id}-merchant`} bind:value={edit.merchant} aria-label="Merchant"></td><td><Picker label="" inputId={`edit-${row.id}-account`} items={accounts} bind:value={edit.account} placeholder="Account" /></td><td><Picker label="" inputId={`edit-${row.id}-category`} items={categories} bind:value={edit.category} placeholder="Category" /></td><td><textarea id={`edit-${row.id}-note`} bind:value={edit.note} rows="2" aria-label="Notes"></textarea></td><td class="amount"><input id={`edit-${row.id}-amount`} bind:value={edit.amount} inputmode="decimal" aria-label="Amount"></td><td class="edit-actions">{#if edit.hasSharedDebt}<button class="table-icon secondary" disabled title="Already a shared expense" aria-label="Already a shared expense">÷</button>{:else}<button class="table-icon secondary" on:click={startSplit} disabled={savingEdit} title="Convert to shared expense" aria-label="Convert to shared expense">÷</button>{/if}<button class="table-icon" on:click={confirmEdit} disabled={savingEdit} title="Save changes" aria-label="Save changes">✓</button><button class="table-icon secondary" on:click={cancelEdit} title="Cancel editing" aria-label="Cancel editing">×</button></td>{:else}<td><button class="cell-edit" on:click={() => editTransaction(row, 'date', 'summary')}>{row.date}</button></td><td><button class="cell-edit" on:click={() => editTransaction(row, 'merchant', 'summary')}>{row.merchant}</button></td><td><button class="cell-edit" on:click={() => editTransaction(row, 'account', 'summary')}>{row.account}</button></td><td><button class="cell-edit" on:click={() => editTransaction(row, 'category', 'summary')} aria-label={`Edit category${row.category ? `: ${row.category}` : ' (empty)'}`}>{row.category || ''}</button></td><td><button class="cell-edit" on:click={() => editTransaction(row, 'note', 'summary')}>{row.note || '—'}</button></td><td class="amount"><button class="cell-edit" on:click={() => editTransaction(row, 'amount', 'summary')}>{#if row.splitDetails?.length || row.sharedDebt}<small class="split-total">Total</small>{/if}{money(row.amountCents)}</button></td><td class="row-actions"><button class="row-action" on:click={() => editTransaction(row, 'merchant', 'summary')} aria-label="Edit expense" title="Edit expense">✎</button><button class="row-action secondary" on:click={() => openReviewLater(row)} aria-label="Review later" title="Review later">◷</button></td>{/if}</tr>{#if editingId === row.id && editError}<tr class="edit-error"><td colspan="7"><output class="error">{editError}</output></td></tr>{/if}{#if splittingId === row.id}{@const preview = splitPreview()}<tr class="split-editor"><td colspan="7"><div><strong>{splitDirection()}</strong><div class="split-mode" role="group" aria-label="Split method"><button class:pressed={splitMode === 'equal'} class="secondary" on:click={() => splitMode = 'equal'}>Equal</button><button class:pressed={splitMode === 'amount'} class="secondary" on:click={() => splitMode = 'amount'}>$</button><button class:pressed={splitMode === 'percent'} class="secondary" on:click={() => splitMode = 'percent'}>%</button></div>{#if splitOwner()}<label class="split-value">{splitMode === 'equal' ? 'Your share' : splitMode === 'amount' ? 'Your amount' : 'Your %'}{#if splitMode !== 'equal'}<input bind:value={splitShares[0].value} inputmode="decimal" placeholder={splitMode === 'amount' ? '0.00' : '0'} aria-label="Your share">{/if}</label>{:else}<div class="split-people">{#each splitShares as share, index}<div><input bind:value={share.person} placeholder="Name" aria-label="Person sharing this expense">{#if splitMode !== 'equal'}<input bind:value={share.value} inputmode="decimal" placeholder={splitMode === 'amount' ? '0.00' : '0'} aria-label="Share amount">{/if}{#if splitShares.length > 1}<button class="secondary split-remove" on:click={() => removeSplitPerson(index)} aria-label="Remove {share.person || 'person'}">×</button>{/if}</div>{/each}<button class="secondary split-add" on:click={addSplitPerson}>+ Person</button></div>{/if}{#if preview}<small>You: {money(preview.yourCents)}</small>{/if}<small>Use ✓ to save</small><button class="secondary" on:click={cancelSplit} aria-label="Cancel split">Cancel split</button></div></td></tr>{/if}{#if splitSummary(row) && editingId !== row.id}{@const sharing = splitSummary(row)}<tr class:negative={sharing.direction === 'you_owe_them'} class="split-line split-summary"><td></td><td colspan="2"><span class="split-label">↳ {sharing.direction === 'they_owe_you' ? `${sharing.person} owes you` : `You owe ${sharing.person}`}</span></td><td><span>{sharing.account}</span></td><td></td><td class="amount">{money(sharing.amountCents)}</td><td></td></tr>{/if}{:else}<tr><td colspan="7" class="muted">No transactions found.</td></tr>{/each}</tbody></table>{:else if summaryData}<div class="summary-period"><label>Period<select bind:value={summaryPeriod} on:change={() => loadSummary()}><option value="30">Last 30 days</option><option value="90">Last 90 days</option><option value="365">Last 12 months</option><option value="all">All time</option></select></label></div><div class="summary-total"><span>{periodLabel(summaryData.period)} · {summaryData.start} to {summaryData.end}</span><strong>{money(summaryData.totalCents)}</strong><small>{summaryData.count} expenses</small></div><section class="summary-visuals"><article class="chart-card"><div><h3>Spending by category</h3><p class="muted">Tap a category to view its expenses.</p></div><div class="donut-wrap"><div class="donut" style={`background:${categoryGradient(categoryChart)}`}><strong>{money(summaryData.totalCents)}</strong><small>Total</small></div><ol class="chart-legend">{#each categoryChart as row, index}<li><button disabled={!row.filters} on:click={() => row.filters && openDetail(row.filters)}><i style={`background:${chartColors[index % chartColors.length]}`}></i><span>{row.name}</span><strong>{money(row.amountCents)}</strong></button></li>{/each}</ol></div></article><article class="chart-card month-chart"><div><h3>Monthly spending</h3><p class="muted">Hover a bar to see its categories, or tap it to view the month.</p></div><div class="bars">{#each monthChart as row}<div class="bar-hover"><button aria-label={`${monthLongLabel(row.name)}: ${money(row.amountCents)}`} on:mouseenter={() => hoveredMonth = row} on:mouseleave={() => hoveredMonth = null} on:focus={() => hoveredMonth = row} on:blur={() => hoveredMonth = null} on:click={() => openDetail(row.filters)}><span class="bar stack" style={`height:${monthHeight(row.amountCents)}%`}>{#each row.categories as category}<i aria-label={`${category.name}: ${money(category.amountCents)}`} style={`background:${categoryColor(category)};flex:${category.amountCents}`}></i>{/each}</span><small>{monthLabel(row.name)}</small></button>{#if hoveredMonth?.name === row.name}<section class="month-tooltip"><div><strong>{monthLongLabel(row.name)}</strong><span>{money(row.amountCents)}</span></div><ol>{#each row.categories as category}<li><i style={`background:${categoryColor(category)}`}></i><span>{category.name}</span><strong>{money(category.amountCents)}</strong></li>{/each}</ol></section>{/if}</div>{/each}</div></article></section><div class="breakdown-grid">{#each [['Category', summaryData.byCategory], ['Account', summaryData.byAccount], ['Month', summaryData.byMonth]] as [title, rows]}<article><h3>{title}</h3><ol>{#each rows as row}<li><button on:click={() => openDetail(row.filters)}><span>{row.name} <small>({row.count})</small></span><strong>{money(row.amountCents)}</strong></button></li>{/each}</ol></article>{/each}</div>{:else}<p class="muted">Loading…</p>{/if}
         </section>
+          {:else if view === 'accounts'}
+            <section class="accounts-page">
+              {#if routeAccountId}
+                <section class="account-detail">
+                  <button class="back-title" on:click={() => show('accounts')} aria-label="Back to accounts">← <span>All accounts</span></button>
+                  {#if accountDetail}
+                    <div class="account-detail-heading"><div><span class="eyebrow">{accountDetail.onBudget ? 'On budget account' : 'Off budget account'}</span><h2>{accountDetail.name}</h2><p class="muted">{accountDetail.owner ? `${accountDetail.owner}'s account` : 'Current balance from Actual.'}</p></div><strong class:negative={accountDetail.balanceCents < 0}>{money(Math.abs(accountDetail.balanceCents))}</strong></div>
+                    <section class="account-activity"><header><div><h3>Recent account activity</h3><p class="muted">The latest transactions affecting this balance.</p></div><button class="secondary" on:click={() => loadAccountDetail(routeAccountId)}>Refresh</button></header><ol>{#each accountDetail.transactions as row (row.id)}<li><button class="account-activity-row" on:click={() => show('transaction', { transactionId: row.id })}><div><strong>{row.merchant || 'Adjustment'}</strong><span>{row.date} · {row.category || 'Uncategorized'}</span>{#if row.note}<small>{row.note}</small>{/if}</div><strong class:negative={row.isExpense}>{row.isExpense ? '−' : '+'}{money(row.amountCents)}</strong></button></li>{:else}<li class="muted">No recent activity.</li>{/each}</ol></section>
+                  {:else if accountDetailError}
+                    <output class="error">{accountDetailError}</output>
+                  {:else}
+                    <p class="muted">Loading account…</p>
+                  {/if}
+                </section>
+              {:else}
+                <header class="accounts-heading"><div><span class="eyebrow">Accounts</span><h2>Where your money is</h2><p class="muted">Current balances from Actual.</p></div><button class="secondary" on:click={loadAccounts}>Refresh</button></header>
+              {#if accountsError}
+                <output class="error">{accountsError}</output>
+              {:else if accountsData}
+                <div class="accounts-total"><span>Across {accountsData.accounts.length} open accounts</span><strong>{money(accountsData.accounts.reduce((total, account) => total + account.balanceCents, 0))}</strong></div>
+                <div class="accounts-ledger">{#each accountsData.accounts as account (account.id)}
+                  <button class:off-budget={!account.onBudget} class="account-balance" on:click={() => show('accounts', { accountId: account.id })}><div><span class="eyebrow">{account.onBudget ? 'On budget' : 'Off budget'}</span><h3>{account.name}</h3>{#if account.owner}<p class="muted">{account.owner}'s account</p>{/if}</div><div><strong class:negative={account.balanceCents < 0}>{money(Math.abs(account.balanceCents))}</strong><small>{account.balanceCents < 0 ? 'Credit balance' : 'Current balance'}</small></div></button>
+                {/each}</div>
+              {:else}
+                <p class="muted">Loading accounts…</p>
+              {/if}
+              {/if}
+            </section>
           {:else if view === 'reviews'}
             <section class="card reviews-page">
               <div class="reviews-heading"><h2>Reviews</h2><p class="muted">Imported transactions and receipts wait here until you decide.</p></div>
@@ -1124,7 +1314,14 @@
       {:else if view === 'connections'}
         <section class="card connections-page"><div class="toolbar page-toolbar"><div><h2>Connections</h2><p class="muted">Choose which bank accounts Borton imports.</p></div>{#if plaidData?.configured}<button on:click={() => plaidLink()} disabled={plaidBusy}>Connect account</button>{/if}</div>{#if plaidError}<output class="error">{plaidError}</output>{/if}{#if plaidData && !plaidData.configured}<p class="muted">Plaid is not configured on this server yet.</p>{:else if plaidData}{#each plaidData.connections as connection}<article class="connection-card"><header><div><h3>{connection.institution}</h3><small>{connection.status === 'reconnect_needed' ? 'Reconnect needed' : connection.lastSyncedAt ? `Last synced ${new Date(connection.lastSyncedAt).toLocaleString()}` : 'Choose accounts to import'}</small></div><div>{#if connection.status === 'reconnect_needed'}<button on:click={() => plaidLink(connection.id)} disabled={plaidBusy}>Reconnect</button>{:else}<button class="secondary" on:click={() => syncPlaid(connection)} disabled={isPlaidSyncing(connection.id) || !connection.accounts.some((account) => account.actualAccountId)}>{isPlaidSyncing(connection.id) ? 'Syncing…' : 'Sync now'}</button>{/if}<button class="secondary" on:click={() => disconnectPlaid(connection)}>Disconnect</button></div></header><div class="connection-map">{#each connection.accounts as account}<label>{account.name}{#if account.mask} · ••••{account.mask}{/if}<select bind:value={account.actualAccountId}><option value="">Don't import</option>{#each plaidData.actualAccounts as actualAccount}<option value={actualAccount.id}>{actualAccount.name}</option>{/each}</select></label>{/each}</div><button on:click={() => savePlaidMapping(connection)} disabled={isPlaidSyncing(connection.id)}>Save accounts</button>{#if connection.lastError}<output class="error">{connection.lastError}</output>{/if}</article>{:else}<p class="muted">No connected accounts yet.</p>{/each}{/if}</section>
       {:else if view === 'shared'}
-        <section class="card shared-page"><div class="toolbar page-toolbar"><h2>Shared expenses</h2><div class="toolbar-actions"><button class="icon-button" class:pressed={hideAmounts} on:click={toggleAmounts} aria-label={hideAmounts ? 'Show amounts' : 'Hide amounts'} title={hideAmounts ? 'Show amounts' : 'Hide amounts'}>◉</button><button class="icon-button" on:click={loadShared} aria-label="Refresh shared expenses" title="Refresh shared expenses">↻</button></div></div>{#if sharedData?.people?.length}<div class="shared-grid">{#each sharedData.people as person}<article class="shared-person"><header><div><h3>{person.name}</h3><small>{balanceLabel(person)}</small></div><strong class:negative={person.balanceCents < 0}>{money(Math.abs(person.balanceCents))}</strong></header><ol>{#each person.entries as entry}<li><div><strong>{entry.merchant || 'Settlement'}</strong><small>{entry.date}{#if entry.note} · {entry.note}{/if}</small></div><div><span class:negative={entry.direction === 'you_owe_them'}>{entryLabel(entry)} · {money(entry.amountCents)}</span><small>Balance: {money(Math.abs(entry.runningBalanceCents))} {entry.runningBalanceCents >= 0 ? 'owed to you' : 'you owe'}</small></div></li>{/each}</ol></article>{/each}</div>{:else if sharedData}<p class="muted">No shared balances yet.</p>{:else}<p class="muted">Loading shared expenses…</p>{/if}</section>
+        <section class="card shared-page">
+          <div class="toolbar page-toolbar"><h2>Shared expenses</h2><div class="toolbar-actions"><button class="icon-button" class:pressed={hideAmounts} on:click={toggleAmounts} aria-label={hideAmounts ? 'Show amounts' : 'Hide amounts'} title={hideAmounts ? 'Show amounts' : 'Hide amounts'}>◉</button><button class="icon-button" on:click={loadShared} aria-label="Refresh shared expenses" title="Refresh shared expenses">↻</button></div></div>
+          {#if sharedData?.people?.length}
+            <div class="shared-grid">{#each sharedData.people as person}
+              <article class="shared-person"><header><div><h3>{person.name}</h3><small>{balanceLabel(person)}</small></div><strong class:negative={person.balanceCents < 0}>{money(Math.abs(person.balanceCents))}</strong></header><div class="shared-balance-rail" aria-label={`${person.name}: ${money(Math.abs(person.balanceCents))}`}><i class:negative={person.balanceCents < 0} style={`width:${sharedBalancePercent(person.balanceCents)}%`}></i></div><ol>{#each person.entries as entry}<li><div><strong>{entry.merchant || 'Settlement'}</strong><small>{entry.date}{#if entry.note} · {entry.note}{/if}</small></div><div><span class:negative={entry.direction === 'you_owe_them'}>{entryLabel(entry)} · {money(entry.amountCents)}</span><small>Balance: {money(Math.abs(entry.runningBalanceCents))} {entry.runningBalanceCents >= 0 ? 'owed to you' : 'you owe'}</small></div></li>{/each}</ol></article>
+            {/each}</div>
+          {:else if sharedData}<p class="muted">No shared balances yet.</p>{:else}<p class="muted">Loading shared expenses…</p>{/if}
+        </section>
       {:else if view === 'add'}
         <section class="card"><h2>Review expenses</h2>{#if batch.length}<section class="batch">{#each batch as row, index (row.clientId)}<article class="receipt"><label>Merchant<input bind:value={row.merchant}></label><label>Amount<input bind:value={row.amount} inputmode="decimal"></label><label>Date<input bind:value={row.date} type="date"></label><Picker label="Paid from" items={accounts} bind:value={row.account} placeholder="Search accounts" /><Picker label="Category" items={categories} bind:value={row.category} placeholder="Search categories" /><label class="receipt-note notes-field">Notes<textarea bind:value={row.note} rows="2"></textarea><DictationButton bind:value={row.note} {csrf} /></label>{#if row.duplicates?.length}<label class="duplicate-choice">Likely duplicate <input bind:checked={row.duplicateAcknowledged} type="checkbox"> intentionally new</label>{/if}</article>{/each}</section><button on:click={saveBatch}>Save expenses</button>{#if quickError}<output class="error">{quickError}</output>{/if}{:else}<p class="muted">Use Check an expense to upload a receipt, or add one from Home.</p>{/if}</section>
       {:else if view === 'check'}

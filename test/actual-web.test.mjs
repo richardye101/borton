@@ -61,6 +61,30 @@ test('searches ledger fields and scoped query terms together', async () => {
   assert.deepEqual((await web.findTransactions({ query: 'metro before:2026-10-24' })).map((row) => row.id), []);
 });
 
+test('lists open accounts with their current Actual balances', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'borton-actual-web-'));
+  const web = createActualWeb({ api: fakeActual(), dataDir: dir, now: () => Date.parse('2026-10-24T12:00:00Z') });
+
+  assert.deepEqual(await web.accounts(), {
+    accounts: [
+      { id: 'a1', name: 'Visa', owner: null, onBudget: true, balanceCents: -1934 },
+      { id: 'a3', name: 'Tias Mastercard', owner: 'Tia', onBudget: false, balanceCents: 0 },
+    ],
+  });
+});
+
+test('returns a monthly category plan from Actual budgeted amounts and ledger spending', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'borton-actual-web-'));
+  const api = fakeActual();
+  api.getBudgetMonth = async (month) => ({ categoryGroups: [{ id: 'g1', name: 'Living', categories: [{ id: 'c1', name: 'Groceries', budgeted: 2000 }] }] });
+  const web = createActualWeb({ api, dataDir: dir, now: () => Date.parse('2026-10-24T12:00:00Z') });
+
+  assert.deepEqual(await web.categoryPlan({ month: '2026-10' }), {
+    month: '2026-10',
+    categories: [{ id: 'c1', name: 'Groceries', group: 'Living', budgetedCents: 2000, spentCents: 1434, remainingCents: 566 }],
+  });
+});
+
 test('imports Plaid rows idempotently and only changes unreconciled amount details', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'borton-actual-web-'));
   const api = fakeActual([{ id: 'plaid-old', account: 'a1', date: '2026-11-05', amount: -100, payee: 'p1', category: 'c1', notes: 'kept', imported_id: 'plaid-1', reconciled: false }]);
@@ -439,6 +463,30 @@ test('converts named exact shares into debt transfers and keeps the remainder as
     { amount: -2500, category: undefined, payee: 'owed-alex' },
     { amount: -1500, category: undefined, payee: 'owed-tia' },
   ]);
+});
+
+test('keeps itemized allocations with the resulting shared expense', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'borton-actual-web-'));
+  const api = fakeActual([{ id: 'item-split', account: 'a1', date: '2026-10-21', amount: -10000, payee: 'p1', category: 'c1', notes: 'Dinner' }]);
+  api.getAccounts = async () => [{ id: 'a1', name: 'Visa', closed: false }, { id: 'owed-alex', name: 'Owed by Alex', closed: false }, { id: 'owed-tia', name: 'Owed by Tia', closed: false }];
+  api.getPayees = async () => [{ id: 'p1', name: 'Corner Store' }, { id: 'owed-alex', name: 'Owed by Alex', transfer_acct: 'owed-alex' }, { id: 'owed-tia', name: 'Owed by Tia', transfer_acct: 'owed-tia' }];
+  const web = createActualWeb({ api, dataDir: dir, now: () => Date.parse('2026-10-24T12:00:00Z') });
+
+  const result = await web.splitTransaction({
+    id: 'item-split', accountId: 'a1', date: '2026-10-21',
+    items: [
+      { label: 'Pizza', amountCents: 6000, shares: [{ person: 'Alex', amountCents: 3000 }] },
+      { label: 'Wine', amountCents: 4000, shares: [{ person: 'Tia', amountCents: 4000 }] },
+    ],
+  });
+  const row = (await web.findTransactions({ start: '2026-10-21', end: '2026-10-21' })).find((candidate) => candidate.id === result.transactionId);
+
+  assert.deepEqual(row.itemSplit, {
+    items: [
+      { label: 'Pizza', amountCents: 6000, shares: [{ person: 'Alex', amountCents: 3000 }] },
+      { label: 'Wine', amountCents: 4000, shares: [{ person: 'Tia', amountCents: 4000 }] },
+    ],
+  });
 });
 
 test('converts a one-category Actual split into a shared expense', async () => {

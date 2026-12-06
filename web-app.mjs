@@ -1,6 +1,16 @@
 import { normalizeReceipts } from './receipt-utils.mjs';
 
 const clientId = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+const receiptItems = (lineItems, totalCents) => {
+  const items = (Array.isArray(lineItems) ? lineItems : []).map((item) => ({
+    label: String(typeof item === 'string' ? item : item?.name || '').trim(),
+    amountCents: Math.round(Number(typeof item === 'string' ? 0 : item?.total) * 100),
+  })).filter((item) => item.label && Number.isSafeInteger(item.amountCents) && item.amountCents > 0);
+  const itemTotal = items.reduce((sum, item) => sum + item.amountCents, 0);
+  if (!items.length || itemTotal > totalCents) return [];
+  if (itemTotal < totalCents) items.push({ label: 'Tax and fees', amountCents: totalCents - itemTotal });
+  return items;
+};
 
 export function createWebApplication({ actual, extractor, transcriber, cardmap = {}, fallbackCategory = 'General', assistant, assistantQueue, aiQueue, plaid, reviews } = {}) {
   if (!actual || !extractor) throw new Error('actual and extractor are required.');
@@ -10,19 +20,22 @@ export function createWebApplication({ actual, extractor, transcriber, cardmap =
     const categories = new Map(boot.categories.map((category) => [category.name, category]));
     return Promise.all(normalizeReceipts(extracted).map(async (receipt) => {
       const account = accounts.get(cardmap.byLast4?.[receipt.card_last4]); const category = categories.get(fallbackCategory) || boot.categories[0];
-      const row = { clientId: clientId(), merchant: receipt.merchant, amountCents: Math.round(receipt.total * 100), date: receipt.date, accountId: account?.id || null, categoryId: category?.id || null, note: (receipt.line_items || []).join(', '), duplicateAcknowledged: false };
+      const amountCents = Math.round(receipt.total * 100); const items = receiptItems(receipt.line_items, amountCents);
+      const row = { clientId: clientId(), merchant: receipt.merchant, amountCents, date: receipt.date, accountId: account?.id || null, categoryId: category?.id || null, note: (receipt.line_items || []).map((item) => typeof item === 'string' ? item : item?.name).filter(Boolean).join(', '), ...(items.length ? { receiptItems: items } : {}), duplicateAcknowledged: false };
       const duplicates = row.date ? await actual.checkDuplicates(row) : [];
       return { ...row, duplicates, status: !row.accountId || !row.categoryId || !row.date ? 'invalid' : duplicates.length ? 'check_required' : 'ready' };
     }));
   };
   return {
     bootstrap: () => actual.bootstrap(),
+    accounts: () => actual.accounts(),
     transactions: (query) => actual.findTransactions(query),
     editTransaction: (payload) => actual.editTransaction(payload),
     splitTransaction: (payload) => actual.splitTransaction(payload),
     createPurchaseGroup: (payload) => actual.createPurchaseGroup(payload),
     removePurchaseGroup: (payload) => actual.removePurchaseGroup(payload),
     summary: (query) => actual.summary(query),
+    categoryPlan: (query) => actual.categoryPlan(query),
     shared: () => actual.shared(),
     duplicates: (row) => actual.checkDuplicates(row),
     validateBatch: (payload) => actual.validateBatch(payload),
