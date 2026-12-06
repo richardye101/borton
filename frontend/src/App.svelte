@@ -6,7 +6,7 @@
   import { createSummaryCache } from './lib/client-state.js';
   import { createReviewPageStability } from './lib/review-page-stability.js';
   import { isUnmodifiedPrimaryClick, pathForRoute } from './lib/router.js';
-  import { createRouteState } from './lib/routes.js';
+  import { createRouteState, routeTitle } from './lib/routes.js';
   import { itemName, matchItem } from './lib/expense-form.js';
   import RouteOutlet from './routes/RouteOutlet.svelte';
   import TransactionRoute from './routes/TransactionRoute.svelte';
@@ -36,6 +36,7 @@
   let search = '';
   let transactions = [];
   let homeTransactions = [];
+  let ledgerError = '';
   let ledgerDrillFilters = {};
   let purchaseGroupSelection = [];
   let purchaseGroupCategoryId = '';
@@ -59,10 +60,12 @@
   let hideAmounts = false;
   let summaryPeriod = '90';
   let summaryData = null;
+  let homeError = '';
   let categoryPlanData = null;
   let categoryPlanError = '';
   let categoryPlanMonth = today().slice(0, 7);
   let sharedData = null;
+  let sharedError = '';
   let accountsData = null;
   let accountsError = '';
   let plaidData = null;
@@ -171,7 +174,7 @@
 
   onMount(() => {
     hideAmounts = localStorage.getItem('borton-hide-amounts') === '1';
-    routeState = createRouteState(window, (route) => applyView(route.view, route.transactionId, route.accountId || ''));
+    routeState = createRouteState(window, (route) => applyView(route.view, route.transactionId, route.accountId || ''), announceRoute);
     routeState.start();
     void (async () => {
       try {
@@ -242,7 +245,10 @@
     boot = data;
     transactions = data.transactions; homeTransactions = data.transactions; recentUpdatedAt = new Date();
     signedIn = true;
-    if (refreshView) await applyView(view, routeTransactionId);
+    if (refreshView) {
+      await applyView(view, routeTransactionId);
+      await announceRoute({ view, transactionId: routeTransactionId, accountId: routeAccountId });
+    }
   }
 
   async function signIn() {
@@ -276,13 +282,20 @@
     void show(next);
   }
 
+  async function announceRoute(route) {
+    if (route.view !== view) return;
+    document.title = `Borton — ${routeTitle(route.view)}`;
+    await tick();
+    document.getElementById('route-content')?.focus();
+  }
+
   async function applyView(next, transactionId = '', accountId = '') {
     view = next;
     routeTransactionId = transactionId;
     routeAccountId = accountId;
     highlightedTransactionId = '';
     if (!signedIn) return;
-    if (next === 'home') await Promise.all([loadHomeReviews(), loadSummary()]);
+    if (next === 'home') await loadHome();
     if (next === 'ledger') {
       ledgerDrillFilters = Object.fromEntries(new URLSearchParams(window.location.search));
       if (transactionId) await openTransaction(transactionId);
@@ -297,6 +310,14 @@
     if (next === 'reviews') await loadReviews();
   }
 
+  async function loadHome() {
+    homeError = '';
+    try {
+      await Promise.all([loadHomeReviews(), loadSummary()]);
+      if (homeReviewError) throw Error(homeReviewError);
+    } catch (error) { homeError = error.message || 'Unable to load Home.'; }
+  }
+
   async function openTransaction(transactionId) {
     const rows = await api.transaction(transactionId);
     transactions = rows;
@@ -306,11 +327,14 @@
   }
 
   async function loadLedger() {
-    const query = new URLSearchParams(ledgerDrillFilters);
-    if (search.trim()) query.set('query', search.trim());
-    const data = await request(`/api/transactions?paged=true&limit=500&${query}`, { csrf });
-    transactions = data.rows || data;
-    recentUpdatedAt = new Date();
+    ledgerError = '';
+    try {
+      const query = new URLSearchParams(ledgerDrillFilters);
+      if (search.trim()) query.set('query', search.trim());
+      const data = await request(`/api/transactions?paged=true&limit=500&${query}`, { csrf });
+      transactions = data.rows || data;
+      recentUpdatedAt = new Date();
+    } catch (error) { ledgerError = error.message || 'Unable to load Ledger.'; }
   }
 
   function openLedger(filters = {}) {
@@ -356,7 +380,9 @@
   }
 
   async function loadShared() {
-    sharedData = await api.shared();
+    sharedError = '';
+    try { sharedData = await api.shared(); }
+    catch (error) { sharedError = error.message || 'Unable to load Shared.'; }
   }
 
   async function loadAccounts() {
@@ -987,13 +1013,14 @@
     <section class="card login"><h1>Borton</h1><form on:submit|preventDefault={signIn}><label for="login-password">Password<input id="login-password" bind:value={loginPassword} type="password" required></label><button>Sign in</button>{#if loginError}<output class="error">{loginError}</output>{/if}</form></section>
   </main>
 {:else}
-  <main class="app-shell">
+  <main class="app-shell" id="route-content" tabindex="-1" aria-label={routeTitle(view)}>
     <aside class="workspace-nav"><h1>Borton</h1><small>Synced {new Date(boot.syncedAt).toLocaleTimeString()}</small><nav aria-label="Main navigation"><span class="nav-heading">View</span><a href={pathForRoute('home')} class:active={view === 'home'} aria-current={view === 'home' ? 'page' : undefined} on:click={(event) => navigate(event, 'home')}>Home</a><a href={pathForRoute('ledger')} class:active={view === 'ledger'} aria-current={view === 'ledger' ? 'page' : undefined} on:click={(event) => navigate(event, 'ledger')}>Ledger</a><a href={pathForRoute('summary')} class:active={view === 'summary'} aria-current={view === 'summary' ? 'page' : undefined} on:click={(event) => navigate(event, 'summary')}>Summary</a><a href={pathForRoute('categories')} class:active={view === 'categories'} aria-current={view === 'categories' ? 'page' : undefined} on:click={(event) => navigate(event, 'categories')}>Category plan</a><a href={pathForRoute('accounts')} class:active={view === 'accounts'} aria-current={view === 'accounts' ? 'page' : undefined} on:click={(event) => navigate(event, 'accounts')}>Accounts</a><a href={pathForRoute('shared')} class:active={view === 'shared'} aria-current={view === 'shared' ? 'page' : undefined} on:click={(event) => navigate(event, 'shared')}>Shared</a><a href={pathForRoute('reviews')} class:active={view === 'reviews'} aria-current={view === 'reviews' ? 'page' : undefined} on:click={(event) => navigate(event, 'reviews')}>Reviews</a><a href={pathForRoute('connections')} class:active={view === 'connections'} aria-current={view === 'connections' ? 'page' : undefined} on:click={(event) => navigate(event, 'connections')}>Connections</a><span class="nav-heading">Actions</span><button class="nav-action" class:active={view === 'add'} on:click={addExpenseInChat}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span>Add expense</span></button><button class="nav-action" class:active={view === 'check'} on:click={() => show('check')}><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6"/><path d="m16 16 4 4"/></svg><span>Check an expense</span></button></nav><footer class="sidebar-account"><span class="sidebar-avatar" aria-hidden="true">R</span><div><strong>Richard</strong><small>Signed In · v{appVersion}</small></div><button class="sidebar-logout" on:click={logout}>Log Out</button></footer></aside>
     <section class="main"><header><nav class="mobile-nav" aria-label="Main navigation"><a href={pathForRoute('home')} class:active={view === 'home'} aria-current={view === 'home' ? 'page' : undefined} on:click={(event) => navigate(event, 'home')}>Home</a><a href={pathForRoute('ledger')} class:active={view === 'ledger'} aria-current={view === 'ledger' ? 'page' : undefined} on:click={(event) => navigate(event, 'ledger')}>Ledger</a><a href={pathForRoute('summary')} class:active={view === 'summary'} aria-current={view === 'summary' ? 'page' : undefined} on:click={(event) => navigate(event, 'summary')}>Summary</a><a href={pathForRoute('categories')} class:active={view === 'categories'} aria-current={view === 'categories' ? 'page' : undefined} on:click={(event) => navigate(event, 'categories')}>Category plan</a><a href={pathForRoute('accounts')} class:active={view === 'accounts'} aria-current={view === 'accounts' ? 'page' : undefined} on:click={(event) => navigate(event, 'accounts')}>Accounts</a><a href={pathForRoute('shared')} class:active={view === 'shared'} aria-current={view === 'shared' ? 'page' : undefined} on:click={(event) => navigate(event, 'shared')}>Shared</a><a href={pathForRoute('reviews')} class:active={view === 'reviews'} aria-current={view === 'reviews' ? 'page' : undefined} on:click={(event) => navigate(event, 'reviews')}>Reviews</a><a href={pathForRoute('connections')} class:active={view === 'connections'} aria-current={view === 'connections' ? 'page' : undefined} on:click={(event) => navigate(event, 'connections')}>Connections</a><a href={pathForRoute('check')} class:active={view === 'check'} aria-current={view === 'check' ? 'page' : undefined} on:click={(event) => navigate(event, 'check')}>Check an expense</a></nav><div class="header-actions"><button class="logout-button" on:click={logout}>Log out</button><button class="queue-trigger" on:click={() => openChat('queue')} aria-label="Open message activity" title="Message activity"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6h14M5 12h14M5 18h9"/></svg></button><button class="chat-trigger" on:click={() => openChat('chat')} aria-label="Open chat" title="Chat"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11.5a7.5 7.5 0 0 1-8 7.5 8.6 8.6 0 0 1-3.2-.6L4 20l1.5-4.1A7.2 7.2 0 0 1 4 11.5 7.5 7.5 0 0 1 12 4a7.5 7.5 0 0 1 8 7.5Z"/><path d="M8 12h.01M12 12h.01M16 12h.01"/></svg></button></div></header>
       <RouteOutlet route={view}>
       {#if view === 'home'}
         <Home
           data={summaryData}
+          error={homeError}
           reviewCount={homeReviewTotal}
           rows={homeTransactions.slice(0, 5)}
           {money}
@@ -1004,6 +1031,7 @@
           {monthLabel}
           {monthLongLabel}
           {categoryColor}
+          onRetry={loadHome}
           onOpenReviews={openReviews}
           onOpenLedger={(filters) => filters?.preventDefault ? openHomeLedger(filters) : openLedger(filters)}
           onOpenTransaction={openHomeTransaction}
@@ -1011,6 +1039,7 @@
       {:else if view === 'ledger'}
         <Ledger
           rows={transactions}
+          error={ledgerError}
           bind:search
           {quick}
           {quickError}
@@ -1040,6 +1069,7 @@
           {purchaseGroupActionId}
           onToggleAmounts={toggleAmounts}
           onRefresh={loadLedger}
+          onRetry={loadLedger}
           onAddQuickExpense={addQuickExpense}
           onSearch={queueSearch}
           onClearSearch={() => { search = ''; void loadLedger(); }}
@@ -1181,7 +1211,7 @@
           onDisconnect={disconnectPlaid}
         />
       {:else if view === 'shared'}
-        <Shared data={sharedData} {hideAmounts} {money} balanceLabel={balanceLabel} entryLabel={entryLabel} balancePercent={sharedBalancePercent} onToggleAmounts={toggleAmounts} onRefresh={loadShared} />
+        <Shared data={sharedData} error={sharedError} {hideAmounts} {money} balanceLabel={balanceLabel} entryLabel={entryLabel} balancePercent={sharedBalancePercent} onToggleAmounts={toggleAmounts} onRefresh={loadShared} onRetry={loadShared} />
       {:else if view === 'add'}
         <Add bind:batch {accounts} {categories} {csrf} error={quickError} onSave={saveBatch} />
       {:else if view === 'check'}

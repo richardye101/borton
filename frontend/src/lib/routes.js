@@ -15,9 +15,17 @@ export const routeDefinitions = Object.freeze([
   { view: 'check', path: '/check' },
 ]);
 
-export function createRouteState(browser, onRoute) {
+export function routeTitle(view) {
+  return ({ home: 'Home', ledger: 'Ledger', summary: 'Summary', categories: 'Category Plan', accounts: 'Accounts', transaction: 'Transaction', reviews: 'Reviews', connections: 'Connections', shared: 'Shared', add: 'Add Expense', check: 'Check an Expense' })[view] || 'Home';
+}
+
+export function createRouteState(browser, onRoute, onComplete = null) {
   const route = () => routeFromPath(browser.location.pathname);
-  const apply = () => onRoute(route());
+  const apply = () => {
+    const current = route();
+    const result = onRoute(current);
+    return onComplete ? Promise.resolve(result).then(() => onComplete(current)) : result;
+  };
   const onPopState = () => { void apply(); };
 
   return {

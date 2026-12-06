@@ -1,5 +1,6 @@
 <script>
   export let data = null;
+  export let error = '';
   export let reviewCount = 0;
   export let rows = [];
   export let money;
@@ -10,6 +11,7 @@
   export let monthLabel;
   export let monthLongLabel;
   export let categoryColor;
+  export let onRetry;
   export let onOpenReviews;
   export let onOpenLedger;
   export let onOpenTransaction;
@@ -17,6 +19,8 @@
 
 <section class="home-dashboard" aria-labelledby="home-title">
   <header class="home-heading"><div><h2 id="home-title">Home</h2><p>Recent spending and work waiting for you.</p></div></header>
+
+  {#if error}<section class="route-error" role="alert"><h2>Unable to load Home</h2><p>{error}</p><button type="button" on:click={onRetry}>Retry</button></section>{/if}
 
   {#if reviewCount}
     <section class="review-banner" aria-labelledby="review-banner-title">

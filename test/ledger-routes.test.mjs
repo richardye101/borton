@@ -3,7 +3,7 @@ import fs from 'node:fs/promises';
 import test from 'node:test';
 import { compile } from 'svelte/compiler';
 import { pathForRoute, routeFromPath } from '../frontend/src/lib/router.js';
-import { createRouteState } from '../frontend/src/lib/routes.js';
+import { createRouteState, routeTitle } from '../frontend/src/lib/routes.js';
 
 test('routes ledger links and preserves summary filters in the browser URL', () => {
   assert.deepEqual(routeFromPath('/ledger'), { view: 'ledger', transactionId: '' });
@@ -55,4 +55,20 @@ test('Home compiles as a non-editable dashboard', async () => {
 
   assert.equal(compile(home, { generate: 'client' }).warnings.length, 0);
   assert.doesNotMatch(home, /Quick Add|split-editor|column-filters/);
+});
+
+test('announces a route after its data load completes', async () => {
+  const seen = [];
+  const browser = {
+    location: { pathname: '/home', search: '' },
+    history: { pushState: (_state, _title, path) => { browser.location.pathname = path; } },
+    addEventListener() {},
+    removeEventListener() {},
+  };
+  const state = createRouteState(browser, async () => { seen.push('loaded'); }, (route) => { seen.push(`announced:${routeTitle(route.view)}`); });
+
+  await state.navigate('ledger');
+
+  assert.deepEqual(seen, ['loaded', 'announced:Ledger']);
+  assert.equal(routeTitle('shared'), 'Shared');
 });

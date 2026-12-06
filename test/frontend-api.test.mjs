@@ -452,3 +452,33 @@ test('provides a textual category breakdown for the monthly chart', async () => 
   assert.match(home, /Monthly category breakdown/);
   assert.match(home, /#each row\.categories as category/);
 });
+
+test('announces completed client navigation through the primary main target', async () => {
+  const app = await fs.readFile(new URL('../frontend/src/App.svelte', import.meta.url), 'utf8');
+
+  assert.match(app, /createRouteState\(window, \(route\) => applyView\(route\.view, route\.transactionId, route\.accountId \|\| ''\), announceRoute\)/);
+  assert.match(app, /document\.title = `Borton — \$\{routeTitle\(route\.view\)\}`/);
+  assert.match(app, /document\.getElementById\('route-content'\)\?\.focus\(\)/);
+  assert.match(app, /<main class="app-shell" id="route-content" tabindex="-1" aria-label=\{routeTitle\(view\)\}>/);
+});
+
+test('offers named in-flow retry states for failed Home, Ledger, and Shared loads', async () => {
+  const [app, home, ledger, shared] = await Promise.all([
+    fs.readFile(new URL('../frontend/src/App.svelte', import.meta.url), 'utf8'),
+    fs.readFile(new URL('../frontend/src/routes/Home.svelte', import.meta.url), 'utf8'),
+    fs.readFile(new URL('../frontend/src/routes/Ledger.svelte', import.meta.url), 'utf8'),
+    fs.readFile(new URL('../frontend/src/routes/Shared.svelte', import.meta.url), 'utf8'),
+  ]);
+
+  assert.match(app, /let homeError = '';/);
+  assert.match(app, /let ledgerError = '';/);
+  assert.match(app, /let sharedError = '';/);
+  assert.match(app, /<Home[\s\S]*?error=\{homeError\}[\s\S]*?onRetry=\{loadHome\}/);
+  assert.match(app, /<Ledger[\s\S]*?error=\{ledgerError\}[\s\S]*?onRetry=\{loadLedger\}/);
+  assert.match(app, /<Shared data=\{sharedData\} error=\{sharedError\}[\s\S]*?onRetry=\{loadShared\}/);
+
+  for (const [name, route] of [['Home', home], ['Ledger', ledger], ['Shared', shared]]) {
+    assert.match(route, new RegExp(`Unable to load ${name}`));
+    assert.match(route, /on:click=\{onRetry\}>Retry<\/button>/);
+  }
+});
