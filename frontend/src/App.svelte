@@ -99,6 +99,7 @@
   let reviewLaterNote = '';
   let reviewLaterBusy = false;
   let reviewLaterTransaction = null;
+  let reviewLaterDialog;
   let summaryUpdatedAt = null;
   let recentUpdatedAt = null;
   let hoveredMonth = null;
@@ -460,8 +461,9 @@
     if (!(event.target instanceof Element) || !event.target.closest('.review-open-edit')) return;
     event.preventDefault(); event.stopPropagation(); void editMatchedReviewTransaction();
   }
-  function openReviewLater(row) { reviewLaterTransaction = row; reviewLaterId = row?.id || ''; reviewLaterNote = ''; }
-  function closeReviewLater() { reviewLaterTransaction = null; reviewLaterId = ''; reviewLaterNote = ''; }
+  function openReviewLater(row) { reviewLaterTransaction = row; reviewLaterId = row?.id || ''; reviewLaterNote = ''; tick().then(() => reviewLaterDialog?.showModal()); }
+  function closeReviewLater() { if (reviewLaterDialog?.open) reviewLaterDialog.close(); else { reviewLaterTransaction = null; reviewLaterId = ''; reviewLaterNote = ''; } }
+  function closeReviewLaterOnBackdrop(event) { if (event.target === reviewLaterDialog) reviewLaterDialog.close(); }
   function startReviewLater() { if (reviewDetail) openReviewLater(reviewDetail); }
   async function saveReviewLater() {
     if (!reviewLaterId || reviewLaterBusy) return;
@@ -982,7 +984,7 @@
 
 {#if !signedIn}
   <main class="login-shell">
-    <section class="card login"><h1>Borton</h1><form on:submit|preventDefault={signIn}><input bind:value={loginPassword} type="password" placeholder="Password" required><button>Sign in</button>{#if loginError}<output class="error">{loginError}</output>{/if}</form></section>
+    <section class="card login"><h1>Borton</h1><form on:submit|preventDefault={signIn}><label for="login-password">Password<input id="login-password" bind:value={loginPassword} type="password" required></label><button>Sign in</button>{#if loginError}<output class="error">{loginError}</output>{/if}</form></section>
   </main>
 {:else}
   <main class="app-shell">
@@ -1188,7 +1190,7 @@
       </RouteOutlet>
     </section>
     {#if editNotice}<aside class="edit-notice" role="status"><span>{editNotice.text}</span>{#if editNotice.transactionId}<button class="secondary" on:click={viewSavedTransaction}>View transaction</button>{/if}</aside>{/if}
-    {#if reviewLaterTransaction}<button class="review-later-scrim" aria-label="Close review later" on:click={closeReviewLater}></button><dialog class="review-later-modal" open aria-modal="true" aria-labelledby="review-later-title"><button class="secondary review-later-close" type="button" on:click={closeReviewLater} aria-label="Close review later">×</button><span class="eyebrow">Review later</span><h2 id="review-later-title">{reviewLaterTransaction.merchant}</h2><p class="muted">{money(Math.abs(reviewLaterTransaction.amountCents))} · {reviewLaterTransaction.date}</p><form class="review-later-form" on:submit|preventDefault={saveReviewLater}><label for="review-later-note">Reminder<input id="review-later-note" bind:value={reviewLaterNote} placeholder="Waiting for repayment"></label><div><button disabled={reviewLaterBusy}>{reviewLaterBusy ? 'Saving…' : 'Save for later'}</button><button type="button" class="secondary" on:click={closeReviewLater}>Cancel</button></div></form></dialog>{/if}
+    {#if reviewLaterTransaction}<dialog bind:this={reviewLaterDialog} class="review-later-modal" aria-modal="true" aria-labelledby="review-later-title" on:close={closeReviewLater} on:click={closeReviewLaterOnBackdrop}><button class="secondary review-later-close" type="button" on:click={closeReviewLater} aria-label="Close review later">×</button><span class="eyebrow">Review later</span><h2 id="review-later-title">{reviewLaterTransaction.merchant}</h2><p class="muted">{money(Math.abs(reviewLaterTransaction.amountCents))} · {reviewLaterTransaction.date}</p><form class="review-later-form" on:submit|preventDefault={saveReviewLater}><label for="review-later-note">Reminder<input id="review-later-note" bind:value={reviewLaterNote} placeholder="Waiting for repayment"></label><div><button disabled={reviewLaterBusy}>{reviewLaterBusy ? 'Saving…' : 'Save for later'}</button><button type="button" class="secondary" on:click={closeReviewLater}>Cancel</button></div></form></dialog>{/if}
     {#if receiptPreviewOpen && pendingReceiptPreview}<ReceiptPreview preview={pendingReceiptPreview} onClose={() => receiptPreviewOpen = false} />{/if}
     {#if chatOpen}<ChatDrawer bind:tab={chatTab} jobs={assistantJobs} bind:text={chatText} {csrf} error={quickError} {receiptLoading} {pendingReceipt} {pendingReceiptPreview} {queueLabel} onClose={() => chatOpen = false} onTabChange={(next) => chatTab = next} onSubmit={submitChat} onUpload={extractChatReceipt} onPreview={() => receiptPreviewOpen = true} onRemoveReceipt={clearPendingReceipt} />{/if}
         {#if view === 'reviews' && displayedReviews.length === 0}<section class="reviews-empty-state card"><div class="reviews-empty-icon">✓</div><div><span class="eyebrow">Reviews inbox</span><h2>All caught up</h2><p>New bank transactions and scanned receipts will land here before anything changes in Actual.</p></div><div class="reviews-empty-actions"><button on:click={auditHistoricalReviews} disabled={reviewAuditing}>{reviewAuditing ? 'Checking…' : 'Review past imports'}</button><button class="secondary" on:click={() => show('connections')}>Sync bank</button><label class="secondary receipt-upload">Upload receipts<input type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif" multiple disabled={reviewUploading} on:change={uploadReviewReceipts}></label></div></section>{/if}

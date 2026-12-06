@@ -268,7 +268,7 @@ test('offers Review later from reusable transaction rows', async () => {
   ]);
   assert.match(app, /function openReviewLater\(row\)/);
   assert.match(app, /class="review-later-modal"/);
-  assert.match(app, /<dialog class="review-later-modal" open aria-modal="true"/);
+  assert.match(app, /<dialog bind:this=\{reviewLaterDialog\} class="review-later-modal" aria-modal="true"[\s\S]*?on:close=\{closeReviewLater\}/);
   assert.equal((table.match(/aria-label="Review later"/g) || []).length, 1);
 });
 

@@ -48,3 +48,22 @@ test('chat and receipt overlays compile with keyboard-safe controls', async () =
   assert.match(preview, /<dialog/);
   assert.match(preview, /aria-label="Close receipt preview"/);
 });
+
+test('shared overlays use native modal lifecycle controls and visible receipt labels', async () => {
+  const [app, drawer, preview] = await Promise.all([
+    source('App.svelte'),
+    source('components/ChatDrawer.svelte'),
+    source('components/ReceiptPreview.svelte'),
+  ]);
+
+  for (const component of [drawer, preview]) {
+    assert.match(component, /onMount\(\(\) => dialog\.showModal\(\)\)/);
+    assert.match(component, /on:close=\{onClose\}/);
+    assert.match(component, /on:click=\{closeOnBackdrop\}/);
+  }
+
+  assert.match(app, /reviewLaterDialog\?\.showModal\(\)/);
+  assert.match(app, /on:close=\{closeReviewLater\}/);
+  assert.match(app, /<label for="login-password">Password<input id="login-password"/);
+  assert.match(drawer, /<label class="chat-photo" for="chat-receipt">[\s\S]*?Upload receipt/);
+});

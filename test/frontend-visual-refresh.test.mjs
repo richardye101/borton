@@ -83,3 +83,9 @@ test('keeps every mobile route visible and recent transaction details within the
   assert.match(css, /\.home-recent table,.home-recent tbody\{display:block\}/);
   assert.match(css, /\.home-recent tbody>tr>td:nth-child\(3\)\{display:block;grid-area:account/);
 });
+
+test('limits chat drawer movement to users without a reduced-motion preference', async () => {
+  const css = await source('app.css');
+
+  assert.match(css, /@media\(prefers-reduced-motion:no-preference\)\{\.chat\{animation:chat-slide-in \.2s ease-out\}\}/);
+});
