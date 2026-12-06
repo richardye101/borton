@@ -2156,7 +2156,7 @@ async function main() {
     const result = await initAgent({ readOnly: true }).message(cfg.telegram.allowedChatId, 'Use list_accounts to count open accounts. Reply only with the count. Do not list names or balances.');
     console.log('Agent smoke: account count', result.text);
     const planner = initAgent({ planOnly: true });
-    const planned = await planner.message(cfg.telegram.allowedChatId, 'Use list_accounts to find one open account, then propose updating its name to exactly its existing name. This is a plan-only smoke check. Do not execute anything.');
+    const planned = await planner.message(cfg.telegram.allowedChatId, 'Use find_transactions to find one recent expense, then use propose_transaction_changes to set only its cleared field to exactly its current value. This is a plan-only smoke check. Do not execute anything.');
     console.log('Agent plan smoke:', planned.planId ? 'plan staged; execution disabled' : planned.text);
     await api.shutdown();
     if (!/\d/.test(result.text) || /failed|unavailable|timed out/i.test(result.text)) throw new Error('Agent smoke did not return an account count');
