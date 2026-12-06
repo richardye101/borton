@@ -53,3 +53,17 @@ test('reviews keep merchant, amount, and actions readable on a phone', async () 
   const css = await source('app.css');
   assert.match(css, /\.reviews-table tbody>tr\.review-expandable\{display:grid/);
 });
+
+test('uses labelled native amount and refresh controls that wrap in the Ledger toolbar', async () => {
+  const [ledger, css] = await Promise.all([
+    source('routes/Ledger.svelte'),
+    source('app.css'),
+  ]);
+
+  assert.match(ledger, /aria-pressed=\{hideAmounts\}/);
+  assert.match(ledger, /aria-label=\{hideAmounts \? 'Show amounts' : 'Hide amounts'\}/);
+  assert.match(ledger, /<svg[^>]*aria-hidden="true"[\s\S]*?<path d="M2 12s3\.5-6 10-6 10 6 10 6-3\.5 6-10 6S2 12 2 12Z"/);
+  assert.match(ledger, />Refresh<\/button>/);
+  assert.match(css, /\.ledger-toolbar-actions\{margin-inline-start:auto/);
+  assert.match(css, /@media\(max-width:760px\)\{\.ledger-toolbar-actions\{width:100%;justify-content:flex-end/);
+});

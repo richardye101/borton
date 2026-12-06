@@ -301,6 +301,13 @@ test('renders the desktop sidebar navigation', async () => {
   assert.match(app, /<span>Add expense<\/span>/);
 });
 
+test('keeps Ledger directly after Home in desktop and mobile navigation', async () => {
+  const app = await fs.readFile(new URL('../frontend/src/App.svelte', import.meta.url), 'utf8');
+
+  assert.match(app, /workspace-nav[\s\S]*?pathForRoute\('home'\)[\s\S]*?Home<\/a><a href=\{pathForRoute\('ledger'\)[\s\S]*?>Ledger<\/a>/);
+  assert.match(app, /mobile-nav[\s\S]*?pathForRoute\('home'\)[\s\S]*?Home<\/a><a href=\{pathForRoute\('ledger'\)[\s\S]*?>Ledger<\/a>/);
+});
+
 test('keeps the Reviews table and empty state reactive to loaded rows', async () => {
   const [app, reviews] = await Promise.all([
     fs.readFile(new URL('../frontend/src/App.svelte', import.meta.url), 'utf8'),
