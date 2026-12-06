@@ -67,3 +67,19 @@ test('uses labelled native amount and refresh controls that wrap in the Ledger t
   assert.match(css, /\.ledger-toolbar-actions\{margin-inline-start:auto/);
   assert.match(css, /@media\(max-width:760px\)\{\.ledger-toolbar-actions\{width:100%;justify-content:flex-end/);
 });
+
+test('keeps every mobile route visible and recent transaction details within the viewport', async () => {
+  const [app, home, css] = await Promise.all([
+    source('App.svelte'),
+    source('routes/Home.svelte'),
+    source('app.css'),
+  ]);
+
+  assert.match(app, /class="mobile-nav"[\s\S]*?pathForRoute\('ledger'\)[\s\S]*?pathForRoute\('check'\)/);
+  assert.match(css, /\.mobile-nav\{display:grid;grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/);
+  assert.match(home, /<th>Account<\/th>/);
+  assert.match(home, /<td>\{row\.account \|\| 'Account pending'\}<\/td>/);
+  assert.match(css, /\.home-recent tbody>tr\{display:grid;grid-template-columns:minmax\(0,1fr\) auto/);
+  assert.match(css, /\.home-recent table,.home-recent tbody\{display:block\}/);
+  assert.match(css, /\.home-recent tbody>tr>td:nth-child\(3\)\{display:block;grid-area:account/);
+});
