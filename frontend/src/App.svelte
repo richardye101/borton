@@ -15,7 +15,7 @@
   import Summary from './routes/Summary.svelte';
   import Accounts from './routes/Accounts.svelte';
   import Shared from './routes/Shared.svelte';
-  import Inbox from './routes/Inbox.svelte';
+  import Home from './routes/Home.svelte';
   import Reviews from './routes/Reviews.svelte';
   import Connections from './routes/Connections.svelte';
   import Add from './routes/Add.svelte';
@@ -280,7 +280,7 @@
     routeAccountId = accountId;
     highlightedTransactionId = '';
     if (!signedIn) return;
-    if (next === 'home') await loadHomeReviews();
+    if (next === 'home') await Promise.all([loadHomeReviews(), loadSummary()]);
     if (next === 'ledger') {
       ledgerDrillFilters = Object.fromEntries(new URLSearchParams(window.location.search));
       if (transactionId) await openTransaction(transactionId);
@@ -313,6 +313,24 @@
 
   function openLedger(filters = {}) {
     return show('ledger', { filters });
+  }
+
+  async function openReviews() {
+    await show('reviews');
+    await tick();
+    document.querySelector('[aria-label="Review status"]')?.focus();
+  }
+
+  function openHomeTransaction(event, transactionId) {
+    if (!isUnmodifiedPrimaryClick(event)) return;
+    event.preventDefault();
+    void show('transaction', { transactionId });
+  }
+
+  function openHomeLedger(event) {
+    if (event && !isUnmodifiedPrimaryClick(event)) return;
+    event?.preventDefault();
+    void show('ledger');
   }
 
   function ledgerFilterDescription() {
@@ -414,7 +432,7 @@
     try { await loadBoot({ refreshView: false }); } catch (error) { homeReviewError = error.message; }
     homeReviewBusyId = '';
   }
-  async function loadReviews() { reviewsError = ''; try { reviewsData = await api.reviews(reviewsStatus, reviewQuery); if (reviewsStatus === 'open' && !reviewQuery && reviewsData.length === 0) { const completed = await api.reviews('completed'); if (completed.some((row) => row.historical)) { reviewsStatus = 'completed'; reviewsData = completed; } } } catch (error) { reviewsError = error.message; } }
+  async function loadReviews() { reviewsError = ''; try { reviewsData = (await api.reviews(reviewsStatus, reviewQuery)).map((row) => ({ ...row, account: itemName(accounts, row.accountId) || row.account || 'Account pending' })); if (reviewsStatus === 'open' && !reviewQuery && reviewsData.length === 0) { const completed = await api.reviews('completed'); if (completed.some((row) => row.historical)) { reviewsStatus = 'completed'; reviewsData = completed; } } } catch (error) { reviewsError = error.message; } }
   function isImportedReview(row) { return ['plaid', 'legacy_import'].includes(row?.source); }
   function needsAttention(transactionId) { return homeAttentionTransactionIds.includes(transactionId); }
   function matchedReviewTransactionId(row) { return isImportedReview(row) && !['completed', 'needs_categorization'].includes(row.status) ? '' : row?.transactionId || row?.resolution?.transactionId || row?.candidates?.[0]?.id || ''; }
@@ -966,30 +984,25 @@
   </main>
 {:else}
   <main class="app-shell">
-    <aside class="workspace-nav"><h1>Borton</h1><small>Synced {new Date(boot.syncedAt).toLocaleTimeString()}</small><nav aria-label="Main navigation"><span class="nav-heading">View</span><a href={pathForRoute('home')} class:active={view === 'home'} aria-current={view === 'home' ? 'page' : undefined} on:click={(event) => navigate(event, 'home')}>Home</a><a href={pathForRoute('summary')} class:active={view === 'summary'} aria-current={view === 'summary' ? 'page' : undefined} on:click={(event) => navigate(event, 'summary')}>Summary</a><a href={pathForRoute('accounts')} class:active={view === 'accounts'} aria-current={view === 'accounts' ? 'page' : undefined} on:click={(event) => navigate(event, 'accounts')}>Accounts</a><a href={pathForRoute('shared')} class:active={view === 'shared'} aria-current={view === 'shared' ? 'page' : undefined} on:click={(event) => navigate(event, 'shared')}>Shared</a><a href={pathForRoute('reviews')} class:active={view === 'reviews'} aria-current={view === 'reviews' ? 'page' : undefined} on:click={(event) => navigate(event, 'reviews')}>Reviews</a><a href={pathForRoute('connections')} class:active={view === 'connections'} aria-current={view === 'connections' ? 'page' : undefined} on:click={(event) => navigate(event, 'connections')}>Connections</a><span class="nav-heading">Actions</span><button class="nav-action" class:active={view === 'add'} on:click={addExpenseInChat}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span>Add expense</span></button><button class="nav-action" class:active={view === 'check'} on:click={() => show('check')}><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6"/><path d="m16 16 4 4"/></svg><span>Check an expense</span></button></nav><footer class="sidebar-account"><span class="sidebar-avatar" aria-hidden="true">R</span><div><strong>Richard</strong><small>Signed In · v{appVersion}</small></div><button class="sidebar-logout" on:click={logout}>Log Out</button></footer></aside>
-    <section class="main"><header><nav class="mobile-nav" aria-label="Main navigation"><a href={pathForRoute('home')} class:active={view === 'home'} aria-current={view === 'home' ? 'page' : undefined} on:click={(event) => navigate(event, 'home')}>Home</a><a href={pathForRoute('summary')} class:active={view === 'summary'} aria-current={view === 'summary' ? 'page' : undefined} on:click={(event) => navigate(event, 'summary')}>Summary</a><a href={pathForRoute('accounts')} class:active={view === 'accounts'} aria-current={view === 'accounts' ? 'page' : undefined} on:click={(event) => navigate(event, 'accounts')}>Accounts</a><a href={pathForRoute('shared')} class:active={view === 'shared'} aria-current={view === 'shared' ? 'page' : undefined} on:click={(event) => navigate(event, 'shared')}>Shared</a><a href={pathForRoute('reviews')} class:active={view === 'reviews'} aria-current={view === 'reviews' ? 'page' : undefined} on:click={(event) => navigate(event, 'reviews')}>Reviews</a><a href={pathForRoute('connections')} class:active={view === 'connections'} aria-current={view === 'connections' ? 'page' : undefined} on:click={(event) => navigate(event, 'connections')}>Connections</a><a href={pathForRoute('check')} class:active={view === 'check'} aria-current={view === 'check' ? 'page' : undefined} on:click={(event) => navigate(event, 'check')}>Check an expense</a></nav><div class="header-actions"><button class="logout-button" on:click={logout}>Log out</button><button class="queue-trigger" on:click={() => openChat('queue')} aria-label="Open message activity" title="Message activity"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6h14M5 12h14M5 18h9"/></svg></button><button class="chat-trigger" on:click={() => openChat('chat')} aria-label="Open chat" title="Chat"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11.5a7.5 7.5 0 0 1-8 7.5 8.6 8.6 0 0 1-3.2-.6L4 20l1.5-4.1A7.2 7.2 0 0 1 4 11.5 7.5 7.5 0 0 1 12 4a7.5 7.5 0 0 1 8 7.5Z"/><path d="M8 12h.01M12 12h.01M16 12h.01"/></svg></button></div></header>
-
-      <div class="category-plan-link"><a href={pathForRoute('ledger')} class:active={view === 'ledger'} aria-current={view === 'ledger' ? 'page' : undefined} on:click={(event) => navigate(event, 'ledger')}>Ledger</a><a href={pathForRoute('categories')} class:active={view === 'categories'} aria-current={view === 'categories' ? 'page' : undefined} on:click={(event) => navigate(event, 'categories')}>Category plan</a></div>
+    <aside class="workspace-nav"><h1>Borton</h1><small>Synced {new Date(boot.syncedAt).toLocaleTimeString()}</small><nav aria-label="Main navigation"><span class="nav-heading">View</span><a href={pathForRoute('home')} class:active={view === 'home'} aria-current={view === 'home' ? 'page' : undefined} on:click={(event) => navigate(event, 'home')}>Home</a><a href={pathForRoute('ledger')} class:active={view === 'ledger'} aria-current={view === 'ledger' ? 'page' : undefined} on:click={(event) => navigate(event, 'ledger')}>Ledger</a><a href={pathForRoute('summary')} class:active={view === 'summary'} aria-current={view === 'summary' ? 'page' : undefined} on:click={(event) => navigate(event, 'summary')}>Summary</a><a href={pathForRoute('categories')} class:active={view === 'categories'} aria-current={view === 'categories' ? 'page' : undefined} on:click={(event) => navigate(event, 'categories')}>Category plan</a><a href={pathForRoute('accounts')} class:active={view === 'accounts'} aria-current={view === 'accounts' ? 'page' : undefined} on:click={(event) => navigate(event, 'accounts')}>Accounts</a><a href={pathForRoute('shared')} class:active={view === 'shared'} aria-current={view === 'shared' ? 'page' : undefined} on:click={(event) => navigate(event, 'shared')}>Shared</a><a href={pathForRoute('reviews')} class:active={view === 'reviews'} aria-current={view === 'reviews' ? 'page' : undefined} on:click={(event) => navigate(event, 'reviews')}>Reviews</a><a href={pathForRoute('connections')} class:active={view === 'connections'} aria-current={view === 'connections' ? 'page' : undefined} on:click={(event) => navigate(event, 'connections')}>Connections</a><span class="nav-heading">Actions</span><button class="nav-action" class:active={view === 'add'} on:click={addExpenseInChat}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span>Add expense</span></button><button class="nav-action" class:active={view === 'check'} on:click={() => show('check')}><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6"/><path d="m16 16 4 4"/></svg><span>Check an expense</span></button></nav><footer class="sidebar-account"><span class="sidebar-avatar" aria-hidden="true">R</span><div><strong>Richard</strong><small>Signed In · v{appVersion}</small></div><button class="sidebar-logout" on:click={logout}>Log Out</button></footer></aside>
+    <section class="main"><header><nav class="mobile-nav" aria-label="Main navigation"><a href={pathForRoute('home')} class:active={view === 'home'} aria-current={view === 'home' ? 'page' : undefined} on:click={(event) => navigate(event, 'home')}>Home</a><a href={pathForRoute('ledger')} class:active={view === 'ledger'} aria-current={view === 'ledger' ? 'page' : undefined} on:click={(event) => navigate(event, 'ledger')}>Ledger</a><a href={pathForRoute('summary')} class:active={view === 'summary'} aria-current={view === 'summary' ? 'page' : undefined} on:click={(event) => navigate(event, 'summary')}>Summary</a><a href={pathForRoute('categories')} class:active={view === 'categories'} aria-current={view === 'categories' ? 'page' : undefined} on:click={(event) => navigate(event, 'categories')}>Category plan</a><a href={pathForRoute('accounts')} class:active={view === 'accounts'} aria-current={view === 'accounts' ? 'page' : undefined} on:click={(event) => navigate(event, 'accounts')}>Accounts</a><a href={pathForRoute('shared')} class:active={view === 'shared'} aria-current={view === 'shared' ? 'page' : undefined} on:click={(event) => navigate(event, 'shared')}>Shared</a><a href={pathForRoute('reviews')} class:active={view === 'reviews'} aria-current={view === 'reviews' ? 'page' : undefined} on:click={(event) => navigate(event, 'reviews')}>Reviews</a><a href={pathForRoute('connections')} class:active={view === 'connections'} aria-current={view === 'connections' ? 'page' : undefined} on:click={(event) => navigate(event, 'connections')}>Connections</a><a href={pathForRoute('check')} class:active={view === 'check'} aria-current={view === 'check' ? 'page' : undefined} on:click={(event) => navigate(event, 'check')}>Check an expense</a></nav><div class="header-actions"><button class="logout-button" on:click={logout}>Log out</button><button class="queue-trigger" on:click={() => openChat('queue')} aria-label="Open message activity" title="Message activity"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6h14M5 12h14M5 18h9"/></svg></button><button class="chat-trigger" on:click={() => openChat('chat')} aria-label="Open chat" title="Chat"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11.5a7.5 7.5 0 0 1-8 7.5 8.6 8.6 0 0 1-3.2-.6L4 20l1.5-4.1A7.2 7.2 0 0 1 4 11.5 7.5 7.5 0 0 1 12 4a7.5 7.5 0 0 1 8 7.5Z"/><path d="M8 12h.01M12 12h.01M16 12h.01"/></svg></button></div></header>
       <RouteOutlet route={view}>
       {#if view === 'home'}
-        <Inbox
-          rows={homeReviews}
-          total={homeReviewTotal}
-          loading={homeReviewsLoading}
-          error={homeReviewError}
-          busyId={homeReviewBusyId}
-          {categories}
-          {accounts}
+        <Home
+          data={summaryData}
+          reviewCount={homeReviewTotal}
+          rows={transactions.slice(0, 5)}
           {money}
-          accountName={(row) => itemName(accounts, row.accountId) || row.account || 'Account pending'}
-          pending={reviewPending}
-          candidates={actualReviewCandidates}
-          candidateLabel={reviewCandidateLabel}
-          confirmLabel={reviewConfirmLabel}
-          onPropose={proposeHomeReview}
-          onConfirm={confirmHomeReview}
-          onComplete={(row) => resolveReview(row, 'complete')}
-          onLoadMore={loadMoreHomeReviews}
+          {categoryChart}
+          {chartColors}
+          {monthChart}
+          {monthHeight}
+          {monthLabel}
+          {monthLongLabel}
+          {categoryColor}
+          onOpenReviews={openReviews}
+          onOpenLedger={(filters) => filters?.preventDefault ? openHomeLedger(filters) : openLedger(filters)}
+          onOpenTransaction={openHomeTransaction}
         />
       {:else if view === 'ledger'}
         <Ledger

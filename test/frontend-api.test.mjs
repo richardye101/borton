@@ -71,17 +71,9 @@ test('routes Reviews as a first-class page', () => {
   assert.equal(pathForRoute('reviews'), '/reviews');
 });
 
-test('routes Home reviews through the focused inbox without changing review endpoints', async () => {
-  const [app, inbox, api] = await Promise.all([
-    fs.readFile(new URL('../frontend/src/App.svelte', import.meta.url), 'utf8'),
-    fs.readFile(new URL('../frontend/src/routes/Inbox.svelte', import.meta.url), 'utf8').catch(() => ''),
-    fs.readFile(new URL('../frontend/src/lib/api-client.js', import.meta.url), 'utf8'),
-  ]);
+test('keeps the Home review endpoint available for the dashboard banner', async () => {
+  const api = await fs.readFile(new URL('../frontend/src/lib/api-client.js', import.meta.url), 'utf8');
 
-  assert.match(app, /import Inbox from '\.\/routes\/Inbox\.svelte'/);
-  assert.match(app, /<Inbox/);
-  assert.match(inbox, /onPropose/);
-  assert.match(inbox, /onConfirm/);
   assert.match(api, /\/api\/reviews\?status=open&offset=\$\{offset\}&limit=\$\{limit\}&paged=true/);
 });
 
@@ -266,7 +258,7 @@ test('lets an open review-later item be completed from its expanded row', async 
   ]);
   assert.match(reviews, /row\.source === 'manual'/);
   assert.match(reviews, /class:review-expandable=\{true\} class:review-selected=\{detailId === row\.id\}/);
-  assert.match(app, /onComplete=\{\(row\) => resolveReview\(row, 'complete'\)\}/);
+  assert.match(app, /onResolve=\{resolveReview\}/);
 });
 
 test('offers Review later from reusable transaction rows', async () => {
@@ -413,4 +405,22 @@ test('loads route data through the shared API client with unchanged endpoints', 
     '/api/transactions?transactionId=txn%2042',
   ]);
   assert.ok(calls.every(({ options }) => options.csrf === 'csrf-token'));
+});
+
+test('builds Home as a focused dashboard with review, chart, and recent-transaction paths', async () => {
+  const [app, home] = await Promise.all([
+    fs.readFile(new URL('../frontend/src/App.svelte', import.meta.url), 'utf8'),
+    fs.readFile(new URL('../frontend/src/routes/Home.svelte', import.meta.url), 'utf8').catch(() => ''),
+  ]);
+
+  assert.match(app, /import Home from '\.\/routes\/Home\.svelte'/);
+  assert.match(app, /<Home/);
+  assert.match(app, /onOpenReviews={openReviews}/);
+  assert.match(app, /document\.querySelector\('\[aria-label="Review status"\]'\)\?\.focus\(\)/);
+  assert.match(home, /Review Transactions/);
+  assert.match(home, /Spending by category/);
+  assert.match(home, /Monthly spending/);
+  assert.match(home, /Recent Transactions/);
+  assert.match(home, /onOpenLedger\(row\.filters\)/);
+  assert.match(home, /onOpenTransaction\(event, row\.id\)/);
 });

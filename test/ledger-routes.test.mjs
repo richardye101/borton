@@ -49,3 +49,10 @@ test('financial routes compile around one shared transaction table', async () =>
   assert.match(table, /split-editor/);
   assert.match(table, /transaction-context/);
 });
+test('Home compiles as a non-editable dashboard', async () => {
+  const root = new URL('../frontend/src/', import.meta.url);
+  const home = await fs.readFile(new URL('routes/Home.svelte', root), 'utf8');
+
+  assert.equal(compile(home, { generate: 'client' }).warnings.length, 0);
+  assert.doesNotMatch(home, /Quick Add|split-editor|column-filters/);
+});
