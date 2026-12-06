@@ -35,13 +35,15 @@ test('routes Accounts as a first-class page with live balance data', async () =>
 test('routes Category Plan as a first-class page backed by Actual budgets', async () => {
   assert.deepEqual(routeFromPath('/categories'), { view: 'categories', transactionId: '' });
   assert.equal(pathForRoute('categories'), '/categories');
-  const [app, api] = await Promise.all([
+  const [app, api, route] = await Promise.all([
     fs.readFile(new URL('../frontend/src/App.svelte', import.meta.url), 'utf8'),
     fs.readFile(new URL('../frontend/src/lib/api-client.js', import.meta.url), 'utf8'),
+    fs.readFile(new URL('../frontend/src/routes/CategoryPlanRoute.svelte', import.meta.url), 'utf8').catch(() => ''),
   ]);
-  assert.match(app, /function loadCategoryPlan\(\)/);
+  assert.match(app, /import CategoryPlanRoute/);
   assert.match(api, /\/api\/category-plan\?month=/);
-  assert.match(app, /class="category-plan-page"/);
+  assert.match(route, /class="category-plan-page"/);
+  assert.match(route, /Loading category plan…/);
 });
 
 test('routes an account to its dedicated detail page', () => {
@@ -77,11 +79,29 @@ test('routes a transaction to its dedicated detail page', () => {
   assert.equal(pathForRoute('transaction', 'txn-42'), '/transactions/txn-42');
 });
 
+test('renders transaction and category routes outside the application shell', async () => {
+  const [app, transactionRoute, categoryPlanRoute] = await Promise.all([
+    fs.readFile(new URL('../frontend/src/App.svelte', import.meta.url), 'utf8'),
+    fs.readFile(new URL('../frontend/src/routes/TransactionRoute.svelte', import.meta.url), 'utf8').catch(() => ''),
+    fs.readFile(new URL('../frontend/src/routes/CategoryPlanRoute.svelte', import.meta.url), 'utf8').catch(() => ''),
+  ]);
+
+  assert.match(app, /import TransactionRoute/);
+  assert.match(app, /import CategoryPlanRoute/);
+  assert.doesNotMatch(app, /class="transaction-detail"/);
+  assert.doesNotMatch(app, /class="category-plan-page"/);
+  assert.match(transactionRoute, /class="transaction-detail"/);
+  assert.match(categoryPlanRoute, /class="category-plan-page"/);
+});
+
 test('explains a transaction split with its total and each recorded allocation', async () => {
-  const app = await fs.readFile(new URL('../frontend/src/App.svelte', import.meta.url), 'utf8');
+  const [app, route] = await Promise.all([
+    fs.readFile(new URL('../frontend/src/App.svelte', import.meta.url), 'utf8'),
+    fs.readFile(new URL('../frontend/src/routes/TransactionRoute.svelte', import.meta.url), 'utf8'),
+  ]);
   assert.match(app, /function splitSharePercent\(share, totalCents\)/);
-  assert.match(app, /Shared total/);
-  assert.match(app, /Recorded allocation/);
+  assert.match(route, /Shared total/);
+  assert.match(route, /Recorded allocation/);
 });
 
 test('offers item-level allocation fields when creating a shared expense', async () => {
