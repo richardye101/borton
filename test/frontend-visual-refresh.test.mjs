@@ -39,13 +39,13 @@ test('cutover removes styles for the replaced review queue', async () => {
 });
 
 
-test('keeps Check Expense reachable on mobile and review changes instant with reduced motion', async () => {
+test('keeps Check Expense reachable in the mobile More menu and review changes instant with reduced motion', async () => {
   const [app, inbox] = await Promise.all([
     source('App.svelte'),
     source('routes/Inbox.svelte'),
   ]);
 
-  assert.match(app, /class="mobile-nav"[\s\S]*?pathForRoute\('check'\)[\s\S]*?>Check an expense<\/a>/);
+  assert.match(app, /class="mobile-more"[\s\S]*?pathForRoute\('check'\)[\s\S]*?>Check Expense<\/a>/);
   assert.match(inbox, /duration: reduced \? 0 : 350/);
   assert.match(inbox, /duration: reduced \? 0 : 150/);
 });
@@ -68,20 +68,16 @@ test('uses labelled native amount and refresh controls that wrap in the Ledger t
   assert.match(css, /@media\(max-width:760px\)\{\.ledger-toolbar-actions\{width:100%;justify-content:flex-end/);
 });
 
-test('keeps every mobile route visible and recent transaction details within the viewport', async () => {
-  const [app, home, css] = await Promise.all([
+test('keeps direct mobile routes compact and exposes the remaining navigation in More', async () => {
+  const [app, css] = await Promise.all([
     source('App.svelte'),
-    source('routes/Home.svelte'),
     source('app.css'),
   ]);
 
-  assert.match(app, /class="mobile-nav"[\s\S]*?pathForRoute\('ledger'\)[\s\S]*?pathForRoute\('check'\)/);
-  assert.match(css, /\.mobile-nav\{display:grid;grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/);
-  assert.match(home, /<th>Account<\/th>/);
-  assert.match(home, /<td>\{row\.account \|\| 'Account pending'\}<\/td>/);
-  assert.match(css, /\.home-recent tbody>tr\{display:grid;grid-template-columns:minmax\(0,1fr\) auto/);
-  assert.match(css, /\.home-recent table,.home-recent tbody\{display:block\}/);
-  assert.match(css, /\.home-recent tbody>tr>td:nth-child\(3\)\{display:block;grid-area:account/);
+  assert.match(app, /class="mobile-nav"[\s\S]*?pathForRoute\('home'\)[\s\S]*?pathForRoute\('ledger'\)[\s\S]*?pathForRoute\('reviews'\)/);
+  assert.match(app, /<details class="mobile-more"[\s\S]*?<summary>More<\/summary>[\s\S]*?pathForRoute\('summary'\)[\s\S]*?pathForRoute\('connections'\)[\s\S]*?addExpenseInChat[\s\S]*?pathForRoute\('check'\)/);
+  assert.match(css, /\.mobile-nav\{display:grid;grid-template-columns:repeat\(4,minmax\(0,1fr\)\)/);
+  assert.match(css, /\.mobile-more-links\{display:grid;grid-column:1\/-1/);
 });
 
 test('limits chat drawer movement to users without a reduced-motion preference', async () => {

@@ -57,6 +57,22 @@ test('Home compiles as a non-editable dashboard', async () => {
   assert.doesNotMatch(home, /Quick Add|split-editor|column-filters/);
 });
 
+test('Home lets people select a month, see its category breakdown, and continue to Ledger', async () => {
+  const root = new URL('../frontend/src/', import.meta.url);
+  const [home, css] = await Promise.all([
+    fs.readFile(new URL('routes/Home.svelte', root), 'utf8'),
+    fs.readFile(new URL('app.css', root), 'utf8'),
+  ]);
+
+  assert.match(home, /let selectedMonth = ''/);
+  assert.match(home, /aria-pressed=\{selectedMonthData === row\}/);
+  assert.match(home, /class="month-breakdown"/);
+  assert.match(home, /on:click=\{\(\) => onOpenLedger\(selectedMonthData\.filters\)\}>View in Ledger<\/button>/);
+  assert.match(css, /\.month-breakdown\{margin-top:1rem/);
+  assert.match(css, /\.main > header\{display:flex/);
+  assert.doesNotMatch(css, /\.main header\{display:flex/);
+});
+
 test('announces a route after its data load completes', async () => {
   const seen = [];
   const browser = {
