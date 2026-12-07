@@ -77,7 +77,8 @@ test('keeps direct mobile routes compact and exposes the remaining navigation in
   assert.match(app, /class="mobile-nav"[\s\S]*?pathForRoute\('home'\)[\s\S]*?pathForRoute\('ledger'\)[\s\S]*?pathForRoute\('reviews'\)/);
   assert.match(app, /<details class="mobile-more"[\s\S]*?<summary>More<\/summary>[\s\S]*?pathForRoute\('summary'\)[\s\S]*?pathForRoute\('connections'\)[\s\S]*?addExpenseInChat[\s\S]*?pathForRoute\('check'\)/);
   assert.match(css, /\.mobile-nav\{display:grid;grid-template-columns:repeat\(4,minmax\(0,1fr\)\)/);
-  assert.match(css, /\.mobile-more-links\{display:grid;grid-column:1\/-1/);
+  assert.match(css, /\.mobile-more\[open\]\{display:block;grid-column:1\/-1;width:100%/);
+  assert.match(css, /\.mobile-more-links\{display:grid;width:100%;grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/);
 });
 
 test('limits chat drawer movement to users without a reduced-motion preference', async () => {

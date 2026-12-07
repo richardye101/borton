@@ -304,8 +304,8 @@ test('renders the desktop sidebar navigation', async () => {
 test('keeps Ledger directly after Home in desktop and mobile navigation', async () => {
   const app = await fs.readFile(new URL('../frontend/src/App.svelte', import.meta.url), 'utf8');
 
-  assert.match(app, /workspace-nav[\s\S]*?pathForRoute\('home'\)[\s\S]*?Home<\/a><a href=\{pathForRoute\('ledger'\)[\s\S]*?>Ledger<\/a>/);
-  assert.match(app, /mobile-nav[\s\S]*?pathForRoute\('home'\)[\s\S]*?Home<\/a><a href=\{pathForRoute\('ledger'\)[\s\S]*?>Ledger<\/a>/);
+  assert.match(app, /workspace-nav[\s\S]*?pathForRoute\('home'\)[\s\S]*?>Home<\/a>\s*<a\b[^>]*href=\{pathForRoute\('ledger'\)[\s\S]*?>Ledger<\/a>/);
+  assert.match(app, /mobile-nav[\s\S]*?pathForRoute\('home'\)[\s\S]*?>Home<\/a>\s*<a\b[^>]*href=\{pathForRoute\('ledger'\)[\s\S]*?>Ledger<\/a>/);
 });
 
 test('keeps the Reviews table and empty state reactive to loaded rows', async () => {
@@ -449,7 +449,7 @@ test('keeps Home recent transactions independent from Ledger results', async () 
 test('provides a textual category breakdown for the monthly chart', async () => {
   const home = await fs.readFile(new URL('../frontend/src/routes/Home.svelte', import.meta.url), 'utf8');
 
-  assert.match(home, /Monthly category breakdown/);
+  assert.match(home, /<section class="month-breakdown" aria-labelledby="month-breakdown-title">[\s\S]*?<h4 id="month-breakdown-title">\{monthLongLabel\(selectedMonthData\.name\)\} Category Breakdown<\/h4>/);
   assert.match(home, /#each row\.categories as category/);
 });
 

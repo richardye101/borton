@@ -221,9 +221,9 @@ dialog.chat:not([open]),dialog.receipt-preview-modal:not([open]),dialog.review-l
   .mobile-more summary{display:grid;min-height:2.75rem;padding:.35rem .2rem;place-items:center;border-radius:8px;background:#e4ebe6;color:#19231f;cursor:pointer;font-size:.8rem;line-height:1.15;list-style:none;text-align:center}
   .mobile-more summary::-webkit-details-marker{display:none}
   .mobile-more.active summary,.mobile-more[open] summary{background:#176b4d;color:#fff}
-  .mobile-more[open]{display:grid;grid-column:1/-1;grid-template-columns:repeat(4,minmax(0,1fr));gap:.25rem}
-  .mobile-more[open] summary{grid-column:4}
-  .mobile-more-links{display:grid;grid-column:1/-1;grid-template-columns:repeat(2,minmax(0,1fr));gap:.25rem}
+  .mobile-more[open]{display:block;grid-column:1/-1;width:100%}
+  .mobile-more[open] summary{width:25%;margin-inline-start:auto}
+  .mobile-more-links{display:grid;width:100%;grid-template-columns:repeat(2,minmax(0,1fr));gap:.25rem}
   .mobile-more-links a,.mobile-more-links button{display:grid;min-height:2.75rem;padding:.35rem .45rem;place-items:center;border-radius:8px;background:#e4ebe6;color:#19231f;font-size:.8rem;line-height:1.15;text-align:center;text-decoration:none}
   .mobile-more-links a.active{background:#176b4d;color:#fff}
 }
