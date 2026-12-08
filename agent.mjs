@@ -74,7 +74,7 @@ export function createGeminiGenerate({ apiKey, models, fetchImpl = globalThis.fe
   };
 }
 
-const groqMessages = (contents, system) => {
+const openAiMessages = (contents, system) => {
   const messages = [{ role: 'system', content: system }];
   for (const content of contents) {
     const parts = content.parts || [];
@@ -87,8 +87,15 @@ const groqMessages = (contents, system) => {
         type: 'function',
         function: { name: call.name, arguments: JSON.stringify(call.args || {}) },
       })) });
-    } else if (text) {
-      messages.push({ role: content.role === 'model' ? 'assistant' : 'user', content: text });
+    } else if (text || parts.some(part => part.inlineData)) {
+      const images = parts.filter(part => part.inlineData).map(part => ({
+        type: 'image_url',
+        image_url: { url: `data:${part.inlineData.mimeType};base64,${part.inlineData.data}` },
+      }));
+      messages.push({
+        role: content.role === 'model' ? 'assistant' : 'user',
+        content: images.length ? [...(text ? [{ type: 'text', text }] : []), ...images] : text,
+      });
     }
     for (const response of responses) messages.push({
       role: 'tool',
@@ -99,10 +106,10 @@ const groqMessages = (contents, system) => {
   return messages;
 };
 
-const groqSchema = (value) => {
-  if (Array.isArray(value)) return value.map(groqSchema);
+const openAiSchema = (value) => {
+  if (Array.isArray(value)) return value.map(openAiSchema);
   if (!value || typeof value !== 'object') return value;
-  const schema = Object.fromEntries(Object.entries(value).map(([key, child]) => [key, groqSchema(child)]));
+  const schema = Object.fromEntries(Object.entries(value).map(([key, child]) => [key, openAiSchema(child)]));
   if (typeof schema.type === 'string') schema.type = schema.type.toLowerCase();
   if (Array.isArray(schema.type)) schema.type = schema.type.map(type => typeof type === 'string' ? type.toLowerCase() : type);
   if (schema.nullable) {
@@ -112,6 +119,55 @@ const groqSchema = (value) => {
   }
   return schema;
 };
+
+const openAiResponse = (data, name) => {
+  const message = data.choices?.[0]?.message;
+  if (!message || (!message.content && !message.tool_calls?.length)) throw new RetryableError(`${name} returned an incomplete response.`);
+  const parts = [];
+  if (typeof message.content === 'string' && message.content.trim()) parts.push({ text: message.content });
+  for (const call of message.tool_calls || []) {
+    let args;
+    try { args = JSON.parse(call.function?.arguments || '{}'); }
+    catch { throw new Error(`${name} returned invalid tool arguments.`); }
+    if (!call.function?.name || !args || Array.isArray(args) || typeof args !== 'object') throw new Error(`${name} returned invalid tool arguments.`);
+    parts.push({ functionCall: { id: call.id, name: call.function.name, args } });
+  }
+  return { role: 'model', parts };
+};
+
+export function createOpenAiGenerate({ baseUrl, apiKey, model, fetchImpl = globalThis.fetch }) {
+  return async ({ contents, declarations, system, signal }) => {
+    if (signal.aborted) throw new RetryableError('OpenAI-compatible request timed out.');
+    let response;
+    try {
+      response = await fetchImpl(`${baseUrl.replace(/\/+$/, '')}/chat/completions`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
+        signal,
+        body: JSON.stringify({
+          model,
+          messages: openAiMessages(contents, system),
+          tools: declarations.map(declaration => ({ type: 'function', function: { ...declaration, parameters: openAiSchema(declaration.parameters) } })),
+          tool_choice: declarations.length ? 'auto' : 'none',
+          think: false,
+          options: { num_predict: 1024 },
+        }),
+      });
+    } catch (cause) {
+      throw new RetryableError('OpenAI-compatible connection unavailable.', 0, { cause });
+    }
+    if (!response.ok) {
+      const retryDelay = response.status === 429 ? retryAfterMs(response) : 0;
+      const cause = new Error(`${model}: HTTP ${response.status}`);
+      if (response.status === 429 || response.status >= 500) throw new RetryableError(`OpenAI-compatible HTTP ${response.status}.`, retryDelay, { cause });
+      throw new Error(`OpenAI-compatible HTTP ${response.status}.`, { cause });
+    }
+    let data;
+    try { data = await response.json(); }
+    catch { throw new RetryableError('OpenAI-compatible returned an incomplete response.'); }
+    return openAiResponse(data, 'OpenAI-compatible');
+  };
+}
 
 export function createGroqGenerate({ apiKey, model = 'openai/gpt-oss-20b', fetchImpl = globalThis.fetch }) {
   return async ({ contents, declarations, system, signal }) => {
@@ -124,8 +180,8 @@ export function createGroqGenerate({ apiKey, model = 'openai/gpt-oss-20b', fetch
         signal,
         body: JSON.stringify({
           model,
-          messages: groqMessages(contents, system),
-          tools: declarations.map(declaration => ({ type: 'function', function: { ...declaration, parameters: groqSchema(declaration.parameters) } })),
+          messages: openAiMessages(contents, system),
+          tools: declarations.map(declaration => ({ type: 'function', function: { ...declaration, parameters: openAiSchema(declaration.parameters) } })),
           tool_choice: declarations.length ? 'auto' : 'none',
         }),
       });
@@ -141,18 +197,7 @@ export function createGroqGenerate({ apiKey, model = 'openai/gpt-oss-20b', fetch
     let data;
     try { data = await response.json(); }
     catch { throw new RetryableError('Groq returned an incomplete response.'); }
-    const message = data.choices?.[0]?.message;
-    if (!message || (!message.content && !message.tool_calls?.length)) throw new RetryableError('Groq returned an incomplete response.');
-    const parts = [];
-    if (typeof message.content === 'string' && message.content.trim()) parts.push({ text: message.content });
-    for (const call of message.tool_calls || []) {
-      let args;
-      try { args = JSON.parse(call.function?.arguments || '{}'); }
-      catch { throw new Error('Groq returned invalid tool arguments.'); }
-      if (!call.function?.name || !args || Array.isArray(args) || typeof args !== 'object') throw new Error('Groq returned invalid tool arguments.');
-      parts.push({ functionCall: { id: call.id, name: call.function.name, args } });
-    }
-    return { role: 'model', parts };
+    return openAiResponse(data, 'Groq');
   };
 }
 

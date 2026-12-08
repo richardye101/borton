@@ -1,5 +1,14 @@
 import { RetryableError } from './retry-queue.mjs';
 
+export function createAiFallbackRoutes({ groqModel, geminiModels = [], localModel } = {}) {
+  const gemini = geminiModels.map(model => ({ provider: 'gemini', model }));
+  const local = localModel ? [{ provider: 'openai', model: localModel }] : [];
+  return {
+    text: [...(groqModel ? [{ provider: 'groq', model: groqModel }] : []), ...local, ...gemini],
+    receipt: [...gemini, ...local],
+  };
+}
+
 export function createAiGateway({ routes = {}, providers = {} } = {}) {
   return {
     async run(type, request) {

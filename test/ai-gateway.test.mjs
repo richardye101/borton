@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { RetryableError } from '../retry-queue.mjs';
-import { createAiGateway } from '../ai-gateway.mjs';
+import { createAiFallbackRoutes, createAiGateway } from '../ai-gateway.mjs';
 
 const routes = {
   text: [{ provider: 'groq', model: 'groq-first' }, { provider: 'gemini', model: 'gemini-fallback' }],
@@ -52,4 +52,42 @@ test('falls back after a rate-limit error from a provider adapter', async () => 
     gemini: { text: async () => ({ provider: 'gemini' }) },
   } });
   assert.deepEqual(await gateway.run('text', {}), { provider: 'gemini' });
+});
+
+test('orders local Gemma after Groq text and Gemini receipt providers', async () => {
+  const routes = createAiFallbackRoutes({
+    groqModel: 'groq-first',
+    geminiModels: ['gemini-first'],
+    localModel: 'gemma4:e2b',
+  });
+  const calls = [];
+  const gateway = createAiGateway({ routes, providers: {
+    groq: { text: async () => { calls.push('groq'); throw new RetryableError('Groq HTTP 503.'); } },
+    gemini: { receipt: async () => { calls.push('gemini'); throw new RetryableError('Gemini HTTP 503.'); } },
+    openai: {
+      text: async () => { calls.push('local text'); return { provider: 'openai' }; },
+      receipt: async () => { calls.push('local receipt'); return { provider: 'openai' }; },
+    },
+  } });
+
+  assert.deepEqual(await gateway.run('text', {}), { provider: 'openai' });
+  assert.deepEqual(await gateway.run('receipt', {}), { provider: 'openai' });
+  assert.deepEqual(calls, ['groq', 'local text', 'gemini', 'local receipt']);
+});
+
+test('does not change fallback routes without local configuration', () => {
+  assert.deepEqual(createAiFallbackRoutes({
+    groqModel: 'groq-first',
+    geminiModels: ['gemini-first', 'gemini-second'],
+  }), {
+    text: [
+      { provider: 'groq', model: 'groq-first' },
+      { provider: 'gemini', model: 'gemini-first' },
+      { provider: 'gemini', model: 'gemini-second' },
+    ],
+    receipt: [
+      { provider: 'gemini', model: 'gemini-first' },
+      { provider: 'gemini', model: 'gemini-second' },
+    ],
+  });
 });

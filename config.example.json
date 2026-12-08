@@ -14,10 +14,12 @@
   "ai": {
     "routes": {
       "receipt": [
-        { "provider": "gemini", "model": "gemini-flash-latest" }
+        { "provider": "gemini", "model": "gemini-flash-latest" },
+        { "provider": "openai", "model": "gemma4:e2b" }
       ],
       "text": [
         { "provider": "groq", "model": "openai/gpt-oss-20b" },
+        { "provider": "openai", "model": "gemma4:e2b" },
         { "provider": "gemini", "model": "gemini-flash-latest" }
       ],
       "transcription": [

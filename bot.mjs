@@ -9,12 +9,12 @@ import { fileURLToPath } from 'node:url';
 import os from 'node:os';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { createActualTools, ToolError } from './actual-tools.mjs';
-import { createAgent, createGeminiGenerate, createGroqGenerate, isAgentRequest, isReceiptEdit } from './agent.mjs';
+import { createAgent, createGeminiGenerate, createGroqGenerate, createOpenAiGenerate, isAgentRequest, isReceiptEdit } from './agent.mjs';
 import { createRetryQueue, guardActualWrites, RetryableError, QueueStorageError, retryAfterMs } from './retry-queue.mjs';
 import { findLikelyDuplicates, isValidExpenseDate, normalizeReceipts, withPayeeNames } from './receipt-utils.mjs';
 import { createReceiptExtractor, RECEIPT_SCHEMA } from './receipt-extractor.mjs';
 import { withActualLock } from './actual-lock.mjs';
-import { createAiGateway } from './ai-gateway.mjs';
+import { createAiFallbackRoutes, createAiGateway } from './ai-gateway.mjs';
 
 const messageContext = new AsyncLocalStorage();
 const currentMessage = () => messageContext.getStore();
@@ -47,6 +47,8 @@ loadEnv(path.join(__dir, '.env'));
 const TELEGRAM_TOKEN = process.env.TELEGRAM_BOT_KEY || cfg.telegram?.token;
 const GEMINI_KEY = process.env.GOOGLE_API_KEY || cfg.gemini?.apiKey;
 const GROQ_KEY = process.env.GROQ_API_KEY;
+const LOCAL_AI = process.env.OPENAI_BASE_URL && process.env.OPENAI_API_KEY && process.env.OPENAI_MODEL
+  ? { baseUrl: process.env.OPENAI_BASE_URL, apiKey: process.env.OPENAI_API_KEY, model: process.env.OPENAI_MODEL } : null;
 const ACTUAL_PASSWORD = process.env.ACTUAL_PASSWORD || cfg.actual?.password
   || (fs.existsSync(`${process.env.HOME}/.config/actual/password`)
       ? fs.readFileSync(`${process.env.HOME}/.config/actual/password`, 'utf8').trim() : '');
@@ -449,11 +451,18 @@ const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
 // Fall back to lighter, less-contended models (lite variants rarely 503) rather than other popular flash models.
 const GEMINI_MODELS = [cfg.gemini.model, ...(cfg.gemini.fallbackModels || ['gemini-2.0-flash-lite', 'gemini-flash-lite-latest', 'gemini-2.0-flash'])]
   .filter((m, i, a) => m && a.indexOf(m) === i);
+const DEFAULT_AI_ROUTES = createAiFallbackRoutes({
+  groqModel: GROQ_KEY ? process.env.GROQ_MODEL || cfg.groq?.model || 'openai/gpt-oss-20b' : undefined,
+  geminiModels: GEMINI_MODELS,
+  localModel: LOCAL_AI?.model,
+});
+const localGenerate = (request) => createOpenAiGenerate({ ...LOCAL_AI })(request);
 const agentGateway = createAiGateway({
-  routes: { text: cfg.ai?.routes?.text || [...(GROQ_KEY ? [{ provider: 'groq', model: process.env.GROQ_MODEL || cfg.groq?.model || 'openai/gpt-oss-20b' }] : []), ...GEMINI_MODELS.map((model) => ({ provider: 'gemini', model }))] },
+  routes: { text: cfg.ai?.routes?.text || DEFAULT_AI_ROUTES.text },
   providers: {
     groq: { text: (request, model) => createGroqGenerate({ apiKey: GROQ_KEY, model })(request) },
     gemini: { text: (request, model) => createGeminiGenerate({ apiKey: GEMINI_KEY, models: [model] })(request) },
+    ...(LOCAL_AI ? { openai: { text: localGenerate } } : {}),
   },
 });
 const GEMINI_TIMEOUT_MS = 60_000;
@@ -487,10 +496,16 @@ async function geminiGenerate(parts, schema, selectedModels = GEMINI_MODELS) {
   }
   throw failure;
 }
+const localJsonGenerate = async ({ parts }) => {
+  const response = await localGenerate({ contents: [{ role: 'user', parts }], declarations: [], system: 'Return only the requested JSON object.', signal: AbortSignal.timeout(GEMINI_TIMEOUT_MS) });
+  const text = response.parts?.map((part) => part.text || '').join('').trim();
+  if (!text) throw new RetryableError('OpenAI-compatible returned an incomplete response.');
+  try { return JSON.parse(text); } catch { throw new Error('OpenAI-compatible returned invalid JSON.'); }
+};
 const telegramGateway = createAiGateway({
   routes: {
-    receipt: cfg.ai?.routes?.receipt || GEMINI_MODELS.map((model) => ({ provider: 'gemini', model })),
-    text: cfg.ai?.routes?.text || [...(GROQ_KEY ? [{ provider: 'groq', model: process.env.GROQ_MODEL || cfg.groq?.model || 'openai/gpt-oss-20b' }] : []), ...GEMINI_MODELS.map((model) => ({ provider: 'gemini', model }))],
+    receipt: cfg.ai?.routes?.receipt || DEFAULT_AI_ROUTES.receipt,
+    text: cfg.ai?.routes?.text || DEFAULT_AI_ROUTES.text,
     transcription: cfg.ai?.routes?.transcription || GEMINI_MODELS.map((model) => ({ provider: 'gemini', model })),
   },
   providers: {
@@ -505,6 +520,7 @@ const telegramGateway = createAiGateway({
       if (!text) throw new RetryableError('Groq returned an incomplete response.');
       try { return JSON.parse(text); } catch { throw new Error('Groq returned invalid JSON.'); }
     } },
+    ...(LOCAL_AI ? { openai: { receipt: localJsonGenerate, text: localJsonGenerate } } : {}),
   },
 });
 async function extractReceipt(buf, mime) {

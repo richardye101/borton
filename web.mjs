@@ -7,8 +7,8 @@ import { createReceiptExtractor } from './receipt-extractor.mjs';
 import { createAudioTranscriber, createGroqAudioTranscriber } from './audio-transcriber.mjs';
 import { createWebApplication } from './web-app.mjs';
 import { createWebAgent } from './web-agent.mjs';
-import { createGeminiGenerate, createGroqGenerate } from './agent.mjs';
-import { createAiGateway } from './ai-gateway.mjs';
+import { createGeminiGenerate, createGroqGenerate, createOpenAiGenerate } from './agent.mjs';
+import { createAiFallbackRoutes, createAiGateway } from './ai-gateway.mjs';
 import { RetryableError } from './retry-queue.mjs';
 import { createWebAuth } from './web-auth.mjs';
 import { createWebServer } from './web-server.mjs';
@@ -39,6 +39,8 @@ fs.mkdirSync(dataDir, { recursive: true, mode: 0o700 });
 await actualApi.init({ dataDir, serverURL: cfg.actual.serverURL, password });
 await actualApi.downloadBudget(cfg.actual.syncId);
 const models = [cfg.gemini?.model, ...(cfg.gemini?.fallbackModels || [])].filter(Boolean);
+const localAi = process.env.OPENAI_BASE_URL && process.env.OPENAI_API_KEY && process.env.OPENAI_MODEL
+  ? { baseUrl: process.env.OPENAI_BASE_URL, apiKey: process.env.OPENAI_API_KEY, model: process.env.OPENAI_MODEL } : null;
 const wait = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds));
 const generate = async (parts, responseSchema, selectedModels = models) => {
   let last = new Error('Gemini is unavailable.');
@@ -60,9 +62,20 @@ const generate = async (parts, responseSchema, selectedModels = models) => {
   if (/Gemini HTTP 429/.test(last.message)) throw new RetryableError(last.message);
   throw last;
 };
+const localGenerate = (request) => createOpenAiGenerate({ ...localAi })(request);
+const localJsonGenerate = async ({ parts }) => {
+  const response = await localGenerate({ contents: [{ role: 'user', parts }], declarations: [], system: 'Return only the requested JSON object.', signal: AbortSignal.timeout(60_000) });
+  const text = response.parts?.map((part) => part.text || '').join('').trim();
+  if (!text) throw new RetryableError('OpenAI-compatible returned an incomplete response.');
+  try { return JSON.parse(text); } catch { throw new Error('OpenAI-compatible returned invalid JSON.'); }
+};
+const defaultAiRoutes = createAiFallbackRoutes({
+  groqModel: process.env.GROQ_API_KEY ? process.env.GROQ_MODEL || cfg.groq?.model || 'openai/gpt-oss-20b' : undefined,
+  geminiModels: models,
+  localModel: localAi?.model,
+});
 const aiRoutes = cfg.ai?.routes || {
-  receipt: models.map((model) => ({ provider: 'gemini', model })),
-  text: [...(process.env.GROQ_API_KEY ? [{ provider: 'groq', model: process.env.GROQ_MODEL || cfg.groq?.model || 'openai/gpt-oss-20b' }] : []), ...models.map((model) => ({ provider: 'gemini', model }))],
+  ...defaultAiRoutes,
   transcription: [...(process.env.GROQ_API_KEY ? [{ provider: 'groq', model: cfg.groq?.transcriptionModel || 'whisper-large-v3-turbo' }] : []), ...models.map((model) => ({ provider: 'gemini', model }))],
 };
 const gateway = createAiGateway({ routes: aiRoutes, providers: {
@@ -81,6 +94,12 @@ const gateway = createAiGateway({ routes: aiRoutes, providers: {
     },
     transcription: ({ buffer, mime }, model) => createGroqAudioTranscriber({ apiKey: process.env.GROQ_API_KEY, model, maxBytes: web.maxAudioBytes || 5 * 1024 * 1024 }).transcribe(buffer, mime),
   },
+  ...(localAi ? {
+    openai: {
+      receipt: localJsonGenerate,
+      text: (request) => request.kind === 'agent' ? localGenerate(request.payload) : localJsonGenerate(request),
+    },
+  } : {}),
 } });
 const generateText = async (kind, parts, responseSchema) => {
   try { return await gateway.run('text', { parts, responseSchema }); }
