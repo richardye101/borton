@@ -4,7 +4,7 @@ import path from 'node:path';
 
 const error = (message, statusCode = 400) => Object.assign(new Error(message), { statusCode });
 const asKey = (value) => { try { const key = Buffer.from(value || '', 'base64'); return key.length === 32 ? key : null; } catch { return null; } };
-const publicItem = (item) => ({ id: item.id, institution: item.institution || 'Connected bank', status: item.status || 'needs_mapping', lastSyncedAt: item.lastSyncedAt || null, lastError: item.lastError || '', removedCount: item.removedCount || 0, accounts: (item.accounts || []).map(({ id, name, mask, type, actualAccountId }) => ({ id, name, mask: mask || '', type, actualAccountId: actualAccountId || '' })) });
+const publicItem = (item) => ({ id: item.id, institution: item.institution || 'Connected bank', status: item.status || 'needs_mapping', lastSyncedAt: item.lastSyncedAt || null, removedCount: item.removedCount || 0, accounts: (item.accounts || []).map(({ id, name, mask, type, actualAccountId }) => ({ id, name, mask: mask || '', type, actualAccountId: actualAccountId || '' })) });
 const postedRows = (item, changes) => [...changes.added, ...changes.modified].filter((row) => !row.pending && item.accounts.some((account) => account.id === row.account_id && account.actualAccountId)).map((row) => {
   const account = item.accounts.find((candidate) => candidate.id === row.account_id);
   return { importedId: row.transaction_id, accountId: account.actualAccountId, account: account.name || 'Account', date: row.date, amountCents: -Math.round(Number(row.amount || 0) * 100), merchant: String(row.merchant_name || row.name || 'Plaid transaction').trim(), cleared: true, modified: changes.modified.some((candidate) => candidate.transaction_id === row.transaction_id) };
@@ -31,7 +31,7 @@ export function createPlaidSync({ clientId = '', secret = '', env = '', tokenKey
   const requireConfigured = () => { if (!configured) throw error('Plaid is not configured on this server.', 503); };
   const call = async (route, body) => {
     requireConfigured(); const response = await fetcher(`${base}${route}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ client_id: clientId, secret, ...body }) });
-    const result = await response.json().catch(() => ({})); if (!response.ok) throw error(result.error_message || `Plaid HTTP ${response.status}.`, response.status >= 500 ? 502 : 400); return result;
+    const result = await response.json().catch(() => ({})); if (!response.ok) { const cause = error('Could not complete this bank connection request.', response.status >= 500 ? 502 : 400); cause.code = result.error_code || ''; throw cause; } return result;
   };
   const find = (id) => { const state = load(); const item = state.items.find((candidate) => candidate.id === id); if (!item) throw error('Plaid connection not found.', 404); return { state, item }; };
   return {
@@ -70,7 +70,7 @@ export function createPlaidSync({ clientId = '', secret = '', env = '', tokenKey
           if (!changes.has_more) break;
         }
         item.cursor = cursor; item.lastSyncedAt = new Date().toISOString(); item.lastError = ''; item.status = 'ready'; item.removedCount = (item.removedCount || 0) + removed; save(state); return { id: item.id, added, modified, removed };
-      } catch (cause) { item.lastError = cause.message; if (/ITEM_LOGIN_REQUIRED|reconnect/i.test(cause.message)) item.status = 'reconnect_needed'; save(state); throw cause; }
+      } catch (cause) { item.lastError = cause.message; if (cause.code === 'ITEM_LOGIN_REQUIRED' || /ITEM_LOGIN_REQUIRED|reconnect/i.test(cause.message)) item.status = 'reconnect_needed'; save(state); throw cause; }
     },
     async history({ days = 180, pageSize = 500 } = {}) {
       requireConfigured(); const windowDays = Math.min(Math.max(Number(days) || 180, 1), 730); const count = Math.min(Math.max(Number(pageSize) || 500, 1), 500);

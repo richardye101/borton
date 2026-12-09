@@ -30,9 +30,21 @@ test('renders compact connection mapping cards with a secondary disconnect actio
   assert.match(css, /\.connection-card header>div:last-child button:last-child\{background:transparent/);
 });
 
-test('shows Plaid Link exit errors while refreshing Connections', async () => {
+test('keeps Plaid recovery copy owner-facing', async () => {
+  const [app, connections] = await Promise.all([
+    readFile(new URL('../frontend/src/App.svelte', import.meta.url), 'utf8'),
+    readFile(new URL('../frontend/src/routes/Connections.svelte', import.meta.url), 'utf8'),
+  ]);
+  assert.match(connections, /Reconnect \{connection\.institution\}/);
+  assert.match(connections, /Your sign-in information changed\. Reconnect to continue importing\./);
+  assert.doesNotMatch(connections, /connection\.lastError/);
+  assert.match(app, /Could not connect to this bank\. Try again\./);
+  assert.doesNotMatch(app, /error\.error_code \|\| 'PLAID_LINK_ERROR'/);
+});
+
+test('explains what disconnecting changes', async () => {
   const app = await readFile(new URL('../frontend/src/App.svelte', import.meta.url), 'utf8');
-  assert.match(app, /onExit: \(error, metadata\) => \{ if \(error\) plaidError = `\$\{error\.error_code \|\| 'PLAID_LINK_ERROR'\}: \$\{error\.display_message \|\| error\.error_message \|\| 'Plaid could not connect to this institution\.'\}`; plaidBusy = false; void loadPlaid\(\); \}/);
+  assert.match(app, /Disconnect \${connection\.institution}\? Imports will stop, but existing records will stay in Actual\./);
 });
 
 test('tracks the connection currently syncing without using the Link busy state', async () => {
