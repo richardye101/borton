@@ -111,6 +111,15 @@ test('attaches a receipt to an approved Actual candidate without changing the tr
   assert.deepEqual(resolved, [{ id: 'receipt:one', resolution: { action: 'attach', transactionId: 'actual-1', status: 'complete' } }]);
 });
 
+test('ignores an unmatched receipt without writing to Actual', async () => {
+  const resolved = [];
+  const inbox = { list: () => [{ id: 'receipt:one', source: 'receipt', candidates: [] }], resolve: (id, resolution) => { resolved.push({ id, resolution }); return { id, status: 'completed', resolution }; } };
+  const reviews = createReviewService({ actual: {}, inbox });
+
+  assert.deepEqual(await reviews.resolve({ id: 'receipt:one', resolution: { action: 'ignore' } }), { id: 'receipt:one', status: 'completed', resolution: { action: 'ignore', status: 'complete' } });
+  assert.deepEqual(resolved, [{ id: 'receipt:one', resolution: { action: 'ignore', status: 'complete' } }]);
+});
+
 test('stages a review-later reminder from the real transaction without editing Actual', async () => {
   const staged = []; const actual = {
     async findTransactions({ transactionId }) { assert.equal(transactionId, 'actual-1'); return [{ id: 'actual-1', date: '2026-11-08', merchant: 'Corner Store', account: 'Visa', amountCents: 4250 }]; },

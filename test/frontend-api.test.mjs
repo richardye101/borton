@@ -223,20 +223,16 @@ test('distinguishes an accepted generated category from an edited category', asy
   assert.match(form, /Suggested/);
 });
 
-test('opens a completed review’s matched Actual transaction and exposes its details', async () => {
-  const [app, reviews, api] = await Promise.all([
+test('keeps receipt candidate confirmation explicit in the focused review panel', async () => {
+  const [app, form, reviews] = await Promise.all([
     fs.readFile(new URL('../frontend/src/App.svelte', import.meta.url), 'utf8'),
+    fs.readFile(new URL('../frontend/src/components/reviews/ReviewDecisionForm.svelte', import.meta.url), 'utf8'),
     fs.readFile(new URL('../frontend/src/routes/Reviews.svelte', import.meta.url), 'utf8'),
-    fs.readFile(new URL('../frontend/src/lib/api-client.js', import.meta.url), 'utf8'),
   ]);
-  assert.match(app, /function matchedReviewTransactionId/);
-  assert.match(api, /\/api\/transactions\?transactionId=/);
-  assert.match(reviews, /Matched Actual transaction/);
-  assert.match(app, /function editMatchedReviewTransaction/);
-  assert.match(reviews, /Open & edit/);
-  assert.match(reviews, /class="review-detail-facts"/);
-  assert.match(reviews, /<dt>Account<\/dt><dd>\{detail\.account\}/);
-  assert.match(reviews, /<dt>Category<\/dt><dd>\{detail\.category/);
+  assert.match(app, /function reviewConfirmLabel/);
+  assert.match(form, /Attach Receipt/);
+  assert.match(form, /Create a New Expense/);
+  assert.match(reviews, /Completed Reviews/);
 });
 
 test('can queue a transaction for review later without changing its note', async () => {
@@ -251,14 +247,16 @@ test('does not claim a duplicate review-later reminder was saved again', async (
   assert.match(app, /result\.existing \? 'Already saved for review later\.' : 'Saved for review later\.'/);
 });
 
-test('lets an open review-later item be completed from its expanded row', async () => {
-  const [app, reviews] = await Promise.all([
+test('lets an open review-later item be completed from the focused panel', async () => {
+  const [app, panel, inbox] = await Promise.all([
     fs.readFile(new URL('../frontend/src/App.svelte', import.meta.url), 'utf8'),
-    fs.readFile(new URL('../frontend/src/routes/Reviews.svelte', import.meta.url), 'utf8'),
+    fs.readFile(new URL('../frontend/src/components/reviews/ReviewPanel.svelte', import.meta.url), 'utf8'),
+    fs.readFile(new URL('../frontend/src/routes/Inbox.svelte', import.meta.url), 'utf8'),
   ]);
-  assert.match(reviews, /row\.source === 'manual'/);
-  assert.match(reviews, /class:review-expandable=\{true\} class:review-selected=\{detailId === row\.id\}/);
-  assert.match(app, /onResolve=\{resolveReview\}/);
+  assert.match(panel, /row\.source === 'manual'/);
+  assert.match(panel, /Mark Done/);
+  assert.match(inbox, /on:complete=\{\(event\) => onComplete\(event\.detail\)\}/);
+  assert.match(app, /onComplete=\{\(row\) => resolveReview\(row, 'complete'\)\}/);
 });
 
 test('offers Review later from reusable transaction rows', async () => {
@@ -273,13 +271,13 @@ test('offers Review later from reusable transaction rows', async () => {
 });
 
 test('shows an action-oriented empty state for Reviews instead of an empty table', async () => {
-  const app = await fs.readFile(new URL('../frontend/src/App.svelte', import.meta.url), 'utf8');
-  const css = await fs.readFile(new URL('../frontend/src/app.css', import.meta.url), 'utf8');
-  assert.match(app, /displayedReviews\.length/);
-  assert.match(app, /All caught up/);
-  assert.match(app, /show\('connections'\)/);
-  assert.match(app, /on:change=\{uploadReviewReceipts\}/);
-  assert.match(css, /\.reviews-empty-state\{[^}]*grid-column:2/);
+  const [inbox, reviews] = await Promise.all([
+    fs.readFile(new URL('../frontend/src/routes/Inbox.svelte', import.meta.url), 'utf8'),
+    fs.readFile(new URL('../frontend/src/routes/Reviews.svelte', import.meta.url), 'utf8'),
+  ]);
+  assert.match(inbox, /No Open Reviews/);
+  assert.match(inbox, /New bank transactions and receipts appear here/);
+  assert.match(reviews, /Upload Receipts/);
 });
 
 test('lets the completed Reviews view audit and display verified historical imports', async () => {
@@ -289,8 +287,8 @@ test('lets the completed Reviews view audit and display verified historical impo
   ]);
   assert.match(app, /auditHistoricalReviews/);
   assert.match(app, /\/api\/reviews\/audit-history/);
-  assert.match(reviews, /Review past imports/);
-  assert.match(reviews, /Already imported/);
+  assert.match(reviews, /Review Past Imports/);
+  assert.match(reviews, /Completed Reviews/);
 });
 
 test('renders the desktop sidebar navigation', async () => {
@@ -308,25 +306,25 @@ test('keeps Ledger directly after Home in desktop and mobile navigation', async 
   assert.match(app, /mobile-nav[\s\S]*?pathForRoute\('home'\)[\s\S]*?>Home<\/a>\s*<a\b[^>]*href=\{pathForRoute\('ledger'\)[\s\S]*?>Ledger<\/a>/);
 });
 
-test('keeps the Reviews table and empty state reactive to loaded rows', async () => {
+test('keeps the focused Reviews queue reactive to loaded rows', async () => {
   const [app, reviews] = await Promise.all([
     fs.readFile(new URL('../frontend/src/App.svelte', import.meta.url), 'utf8'),
     fs.readFile(new URL('../frontend/src/routes/Reviews.svelte', import.meta.url), 'utf8'),
   ]);
-  assert.match(app, /\$: \{ reviewsData; reviewFilters; reviewSort; displayedReviews = filteredReviews\(\); \}/);
-  assert.match(reviews, /#each rows as row/);
-  assert.match(app, /displayedReviews\.length === 0/);
+  assert.match(app, /displayedReviews = reviewsData/);
+  assert.match(reviews, /rows=\{openRows\}/);
+  assert.match(app, /reviewsData = reviewsData\.filter/);
 });
 
-test('shows a staged AI suggestion and lets the owner choose category and note before import', async () => {
-  const [app, reviews] = await Promise.all([
+test('shows a staged AI suggestion with category and Note before import', async () => {
+  const [app, form] = await Promise.all([
     fs.readFile(new URL('../frontend/src/App.svelte', import.meta.url), 'utf8'),
-    fs.readFile(new URL('../frontend/src/routes/Reviews.svelte', import.meta.url), 'utf8'),
+    fs.readFile(new URL('../frontend/src/components/reviews/ReviewDecisionForm.svelte', import.meta.url), 'utf8'),
   ]);
-  assert.match(reviews, /Suggested category/);
-  assert.match(reviews, /Import with changes/);
-  assert.match(app, /categoryId: category\.id/);
-  assert.match(app, /reviewDraft\.note/);
+  assert.match(form, /Suggested/);
+  assert.match(form, /Note<textarea/);
+  assert.match(app, /categoryId: row\.reviewDecision\.categoryId/);
+  assert.match(app, /row\.reviewDecision\.note/);
 });
 
 test('wires a category suggestion queue without directly importing Plaid transactions', async () => {

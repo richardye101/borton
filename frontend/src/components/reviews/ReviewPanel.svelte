@@ -12,7 +12,6 @@
   export let candidates;
   export let candidateLabel;
   export let confirmLabel;
-
   const dispatch = createEventDispatcher();
 
   let backButton;
@@ -69,6 +68,7 @@
           />
         </section>
       {/if}
+      {#if row.source === 'receipt' && !candidates(row).length}<button class="secondary" type="button" on:click={() => dispatch('ignore', row)} disabled={busy}>Ignore Receipt</button>{/if}
     {/if}
   </section>
 {:else}

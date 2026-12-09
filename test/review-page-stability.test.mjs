@@ -76,3 +76,26 @@ test('keeps queued-page loads stable while confirmations settle', async () => {
 
   assert.deepEqual(await page, { rows: reviewFixture.slice(5), total: reviewFixture.length });
 });
+
+test('uses the focused inbox for open Reviews and keeps the selected row stable', async () => {
+  const reviews = await source('../frontend/src/routes/Reviews.svelte');
+
+  assert.match(reviews, /import Inbox from '\.\/Inbox\.svelte'/);
+  assert.match(reviews, /rows=\{openRows\}/);
+  assert.match(reviews, /onConfirm=\{onConfirm\}/);
+});
+
+test('shows batch receipt state while keeping queued receipts out of the active panel', async () => {
+  const reviews = await source('../frontend/src/routes/Reviews.svelte');
+
+  assert.match(reviews, /Receipt queue:/);
+  assert.match(reviews, /'queued', 'processing', 'retrying', 'match', 'new', 'failed'/);
+  assert.match(reviews, /!\['queued', 'processing', 'retrying', 'failed'\]\.includes\(row\.status\)/);
+});
+
+test('returns to the mobile queue after the focused review panel closes', async () => {
+  const inbox = await source('../frontend/src/routes/Inbox.svelte');
+
+  assert.match(inbox, /on:back=\{closeMobilePanel\}/);
+  assert.match(inbox, /reviewQueue\?\.focusSelected\(\)/);
+});

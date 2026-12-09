@@ -91,11 +91,12 @@
   let reviewDetailError = '';
   let reviewDraft = { id: '', category: '', note: '' };
   let reviewsError = '';
-  let reviewsStatus = 'completed';
+  let reviewsStatus = 'open';
   let reviewQuery = '';
   let reviewFilters = { date: '', merchant: '', account: '', source: '', amount: '' };
   let reviewSort = { key: 'date', direction: 'desc' };
   let reviewUploading = false;
+  let reviewBusyId = '';
   let reviewAuditing = false;
   let reviewAuditNotice = '';
   let reviewLaterId = '';
@@ -205,8 +206,7 @@
     };
   });
   $: if (typeof document !== 'undefined') document.body.classList.toggle('chat-open', chatOpen);
-  $: { reviewsData; reviewFilters; reviewSort; displayedReviews = filteredReviews(); }
-  $: if (typeof document !== 'undefined') document.body.classList.toggle('reviews-empty', view === 'reviews' && signedIn && displayedReviews.length === 0);
+  $: { reviewsData; displayedReviews = reviewsData; }
   $: accounts = boot?.accounts || [];
   $: categories = boot?.categories || [];
   const chartColors = ['#176b4d', '#3d8f70', '#76b795', '#d2a74c', '#c66a4a', '#7e89bb'];
@@ -459,7 +459,40 @@
     try { await loadBoot({ refreshView: false }); } catch (error) { homeReviewError = error.message; }
     homeReviewBusyId = '';
   }
-  async function loadReviews() { reviewsError = ''; try { reviewsData = (await api.reviews(reviewsStatus, reviewQuery)).map((row) => ({ ...row, account: itemName(accounts, row.accountId) || row.account || 'Account pending' })); if (reviewsStatus === 'open' && !reviewQuery && reviewsData.length === 0) { const completed = await api.reviews('completed'); if (completed.some((row) => row.historical)) { reviewsStatus = 'completed'; reviewsData = completed; } } } catch (error) { reviewsError = error.message; } }
+  async function proposeReview(row) {
+    const instruction = String(row.instructionDraft || '').trim();
+    if (reviewBusyId) return;
+    if (!instruction) { reviewsError = 'Describe what should change before requesting a suggestion.'; return; }
+    reviewBusyId = row.id; reviewsError = '';
+    try {
+      const proposed = await request(`/api/reviews/${encodeURIComponent(row.id)}/propose`, { csrf, method: 'POST', body: { instruction } });
+      reviewsData = reviewsData.map((current) => current.id === row.id ? normalizeHomeReview({ ...proposed, account: current.account }) : current);
+    } catch (error) { reviewsError = error.message; }
+    finally { reviewBusyId = ''; }
+  }
+  async function confirmReview(row) {
+    if (!row.proposal || !row.reviewDecision || reviewBusyId) return;
+    let action = '', transactionId = '';
+    if (existingTransactionReview(row)) action = 'apply';
+    else if (row.source === 'plaid') {
+      if (row.reviewAction === 'import') action = 'import';
+      else if (row.reviewAction.startsWith('merge:')) { action = 'merge'; transactionId = row.reviewAction.slice(6); }
+    } else if (row.source === 'receipt') {
+      if (row.reviewAction === 'create') action = 'create';
+      else if (row.reviewAction.startsWith('attach:')) { action = 'attach'; transactionId = row.reviewAction.slice(7); }
+    }
+    if (!action) { reviewsError = 'Choose what to do with this transaction before confirming.'; return; }
+    if (!row.reviewDecision.categoryId) { reviewsError = 'Choose a category before confirming.'; return; }
+    const resolution = { action, categoryId: row.reviewDecision.categoryId, ...(row.reviewDecision.note ? { note: row.reviewDecision.note } : {}), ...(row.reviewDecision.split?.mode && row.reviewDecision.split.mode !== 'none' ? { split: row.reviewDecision.split } : {}), ...(transactionId ? { transactionId } : {}), ...(row.source === 'receipt' && action === 'create' ? { accountId: row.reviewAccountId } : {}) };
+    reviewBusyId = row.id; reviewsError = '';
+    try {
+      await request(`/api/reviews/${encodeURIComponent(row.id)}/confirm`, { csrf, method: 'POST', body: { proposalId: row.proposal.id, resolution } });
+      reviewsData = reviewsData.filter((current) => current.id !== row.id);
+      await loadBoot({ refreshView: false });
+    } catch (error) { reviewsError = error.message; }
+    finally { reviewBusyId = ''; }
+  }
+  async function loadReviews() { reviewsError = ''; try { reviewsData = (await api.reviews(reviewsStatus, reviewQuery)).map((row) => normalizeHomeReview({ ...row, account: itemName(accounts, row.accountId) || row.account || 'Account pending' })); } catch (error) { reviewsError = error.message; } }
   function isImportedReview(row) { return ['plaid', 'legacy_import'].includes(row?.source); }
   function needsAttention(transactionId) { return homeAttentionTransactionIds.includes(transactionId); }
   function matchedReviewTransactionId(row) { return isImportedReview(row) && !['completed', 'needs_categorization'].includes(row.status) ? '' : row?.transactionId || row?.resolution?.transactionId || row?.candidates?.[0]?.id || ''; }
@@ -1190,6 +1223,7 @@
             <Reviews
               rows={displayedReviews}
               {categories}
+              {accounts}
               {money}
               uploading={reviewUploading}
               auditing={reviewAuditing}
@@ -1197,25 +1231,21 @@
               auditNotice={reviewAuditNotice}
               bind:status={reviewsStatus}
               bind:query={reviewQuery}
-              bind:filters={reviewFilters}
-              detailId={reviewDetailId}
-              detail={reviewDetail}
-              {reviewDetailLoading}
-              detailError={reviewDetailError}
-              bind:draft={reviewDraft}
-              isImported={isImportedReview}
-              matchedTransactionId={matchedReviewTransactionId}
-              reviewSortIndicator={reviewSortIndicator}
+              busyId={reviewBusyId}
+              accountName={(row) => row.account || 'Account pending'}
+              pending={reviewPending}
+              candidates={actualReviewCandidates}
+              candidateLabel={reviewCandidateLabel}
+              confirmLabel={reviewConfirmLabel}
               onUpload={uploadReviewReceipts}
               onStatusChange={loadReviews}
               onAudit={auditHistoricalReviews}
               onRefresh={loadReviews}
               onSearch={loadReviews}
-              onSort={toggleReviewSort}
-              onOpenDetail={openReviewDetail}
-              onResolve={resolveReview}
-              onImport={importReviewedTransaction}
-              onOpenEdit={editMatchedReviewTransaction}
+              onPropose={proposeReview}
+              onConfirm={confirmReview}
+              onComplete={(row) => resolveReview(row, 'complete')}
+              onIgnore={(row) => resolveReview(row, 'ignore')}
             />
       {:else if view === 'connections'}
         <Connections
@@ -1241,6 +1271,6 @@
     {#if reviewLaterTransaction}<dialog bind:this={reviewLaterDialog} class="review-later-modal" aria-modal="true" aria-labelledby="review-later-title" on:close={closeReviewLater} on:click={closeReviewLaterOnBackdrop}><button class="secondary review-later-close" type="button" on:click={closeReviewLater} aria-label="Close review later">×</button><span class="eyebrow">Review later</span><h2 id="review-later-title">{reviewLaterTransaction.merchant}</h2><p class="muted">{money(Math.abs(reviewLaterTransaction.amountCents))} · {reviewLaterTransaction.date}</p><form class="review-later-form" on:submit|preventDefault={saveReviewLater}><label for="review-later-note">Reminder<input id="review-later-note" bind:value={reviewLaterNote} placeholder="Waiting for repayment"></label><div><button disabled={reviewLaterBusy}>{reviewLaterBusy ? 'Saving…' : 'Save for later'}</button><button type="button" class="secondary" on:click={closeReviewLater}>Cancel</button></div></form></dialog>{/if}
     {#if receiptPreviewOpen && pendingReceiptPreview}<ReceiptPreview preview={pendingReceiptPreview} onClose={() => receiptPreviewOpen = false} />{/if}
     {#if chatOpen}<ChatDrawer bind:tab={chatTab} jobs={assistantJobs} bind:text={chatText} {csrf} error={quickError} {receiptLoading} {pendingReceipt} {pendingReceiptPreview} {queueLabel} onClose={() => chatOpen = false} onTabChange={(next) => chatTab = next} onSubmit={submitChat} onUpload={extractChatReceipt} onPreview={() => receiptPreviewOpen = true} onRemoveReceipt={clearPendingReceipt} />{/if}
-        {#if view === 'reviews' && displayedReviews.length === 0}<section class="reviews-empty-state card"><div class="reviews-empty-icon">✓</div><div><span class="eyebrow">Reviews inbox</span><h2>All caught up</h2><p>New bank transactions and scanned receipts will land here before anything changes in Actual.</p></div><div class="reviews-empty-actions"><button on:click={auditHistoricalReviews} disabled={reviewAuditing}>{reviewAuditing ? 'Checking…' : 'Review past imports'}</button><button class="secondary" on:click={() => show('connections')}>Sync bank</button><label class="secondary receipt-upload">Upload receipts<input type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif" multiple disabled={reviewUploading} on:change={uploadReviewReceipts}></label></div></section>{/if}
+
   </main>
 {/if}

@@ -19,7 +19,7 @@
   export let onPropose;
   export let onConfirm;
   export let onComplete;
-  export let onLoadMore;
+  export let onIgnore;
 
   let selectedId = '';
   let mobilePanelOpen = false;
@@ -92,6 +92,7 @@
           on:propose={(event) => onPropose(event.detail)}
           on:confirm={(event) => onConfirm(event.detail)}
           on:complete={(event) => onComplete(event.detail)}
+          on:ignore={(event) => onIgnore(event.detail)}
         />
       </div>
     {/key}
