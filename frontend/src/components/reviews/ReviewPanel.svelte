@@ -73,7 +73,7 @@
           />
         </section>
       {/if}
-      {#if row.source === 'receipt' && !candidates(row).length}<button class="secondary" type="button" on:click={() => dispatch('ignore', row)} disabled={busy}>Ignore Receipt</button>{/if}
+      {#if ['receipt', 'plaid', 'legacy_import'].includes(row.source) && (row.source !== 'receipt' || !candidates(row).length)}<button class="secondary" type="button" on:click={() => dispatch('ignore', row)} disabled={busy}>{row.source === 'receipt' ? 'Ignore Receipt' : 'Ignore'}</button>{/if}
     {/if}
   </section>
 {:else}

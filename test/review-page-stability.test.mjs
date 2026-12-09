@@ -40,6 +40,13 @@ test('keeps proposal and confirmation flows explicit inside the selected review'
   assert.match(form, /confirmLabel/);
 });
 
+test('keeps Ignore available for open bank and legacy reviews', async () => {
+  const panel = await source('../frontend/src/components/reviews/ReviewPanel.svelte');
+
+  assert.match(panel, /\['receipt', 'plaid', 'legacy_import'\]\.includes\(row\.source\)/);
+  assert.match(panel, /dispatch\('ignore', row\)/);
+});
+
 test('uses a reduced-motion-safe Svelte panel transition', async () => {
   const inbox = await source('../frontend/src/routes/Inbox.svelte');
 
