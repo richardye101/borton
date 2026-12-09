@@ -20,6 +20,7 @@
   export let onConfirm;
   export let onComplete;
   export let onIgnore;
+  export let onLoadMore;
 
   let selectedId = '';
   let mobilePanelOpen = false;

@@ -49,9 +49,9 @@ test('keeps Check Expense reachable in the mobile More menu and review changes i
   assert.match(inbox, /duration: reduced \? 0 : 350/);
   assert.match(inbox, /duration: reduced \? 0 : 150/);
 });
-test('reviews keep merchant, amount, and actions readable on a phone', async () => {
-  const css = await source('app.css');
-  assert.match(css, /\.reviews-table tbody>tr\.review-expandable\{display:grid/);
+test('reviews keep the selected panel readable on a phone', async () => {
+  const inbox = await source('routes/Inbox.svelte');
+  assert.match(inbox, /@media \(max-width: 48rem\).*?\.review-inbox-detail \{ display: none; \}.*?\.review-inbox\.mobile-panel-open \.review-inbox-detail \{ display: block; \}/);
 });
 
 test('uses labelled native amount and refresh controls that wrap in the Ledger toolbar', async () => {

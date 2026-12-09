@@ -23,7 +23,7 @@ test('supporting workflow routes compile with their real controls', async () => 
   }
 
   assert.match(routes[0], /accept="image\/jpeg,image\/png,image\/webp,image\/heic,image\/heif"/);
-  assert.match(routes[0], /Import with changes/);
+  assert.match(routes[0], /Upload Receipts/);
   assert.match(routes[1], /Don't import/);
   assert.match(routes[1], /Sync now/);
   assert.match(routes[2], /Save expenses/);
