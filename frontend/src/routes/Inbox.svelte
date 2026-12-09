@@ -66,6 +66,12 @@
     await tick();
     reviewQueue?.focusSelected();
   }
+
+  async function completeReview(action, row) {
+    await action(row);
+    await tick();
+    reviewPanel?.focusPanel();
+  }
 </script>
 
 <section class:mobile-panel-open={mobilePanelOpen} class="review-inbox" aria-label="Open review inbox">
@@ -90,9 +96,9 @@
           {confirmLabel}
           on:back={closeMobilePanel}
           on:propose={(event) => onPropose(event.detail)}
-          on:confirm={(event) => onConfirm(event.detail)}
-          on:complete={(event) => onComplete(event.detail)}
-          on:ignore={(event) => onIgnore(event.detail)}
+          on:confirm={(event) => completeReview(onConfirm, event.detail)}
+          on:complete={(event) => completeReview(onComplete, event.detail)}
+          on:ignore={(event) => completeReview(onIgnore, event.detail)}
         />
       </div>
     {/key}

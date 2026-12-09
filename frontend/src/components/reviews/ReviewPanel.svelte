@@ -15,6 +15,11 @@
   const dispatch = createEventDispatcher();
 
   let backButton;
+  let panel;
+
+  export function focusPanel() {
+    panel?.focus();
+  }
 
   export function focusBack() {
     backButton?.focus();
@@ -31,7 +36,7 @@
 </script>
 
 {#if row}
-  <section class="review-panel" aria-labelledby="review-panel-title">
+  <section bind:this={panel} class="review-panel" aria-labelledby="review-panel-title" tabindex="-1">
     <header>
       <button bind:this={backButton} class="review-back secondary" type="button" on:click={() => dispatch('back')}>Back to Inbox</button>
       <div>

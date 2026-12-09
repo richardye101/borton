@@ -255,7 +255,7 @@ test('lets an open review-later item be completed from the focused panel', async
   ]);
   assert.match(panel, /row\.source === 'manual'/);
   assert.match(panel, /Mark Done/);
-  assert.match(inbox, /on:complete=\{\(event\) => onComplete\(event\.detail\)\}/);
+  assert.match(inbox, /on:complete=\{\(event\) => completeReview\(onComplete, event\.detail\)\}/);
   assert.match(app, /onComplete=\{\(row\) => resolveReview\(row, 'complete'\)\}/);
 });
 

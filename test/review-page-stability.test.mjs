@@ -99,3 +99,14 @@ test('returns to the mobile queue after the focused review panel closes', async 
   assert.match(inbox, /on:back=\{closeMobilePanel\}/);
   assert.match(inbox, /reviewQueue\?\.focusSelected\(\)/);
 });
+
+test('moves focus into the replacement active panel after completing a review', async () => {
+  const [inbox, panel] = await Promise.all([
+    source('../frontend/src/routes/Inbox.svelte'),
+    source('../frontend/src/components/reviews/ReviewPanel.svelte'),
+  ]);
+
+  assert.match(inbox, /await tick\(\);\s*reviewPanel\?\.focusPanel\(\)/);
+  assert.match(panel, /export function focusPanel\(\)/);
+  assert.match(panel, /tabindex="-1"/);
+});
