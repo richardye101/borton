@@ -1,5 +1,6 @@
 <script>
   export let data = null;
+  export let error = '';
   export let period = '90';
   export let updatedAt = null;
   export let hideAmounts = false;
@@ -18,12 +19,14 @@
   export let onPeriodChange;
   export let onRefresh;
   export let onToggleAmounts;
+  export let onRetry;
   export let onOpenLedger;
 </script>
 
 <section class="card summary-page">
   <div class="toolbar page-toolbar"><h2>Summary</h2><div class="toolbar-actions"><button class="icon-button" class:pressed={hideAmounts} type="button" on:click={onToggleAmounts} aria-label={hideAmounts ? 'Show amounts' : 'Hide amounts'} title={hideAmounts ? 'Show amounts' : 'Hide amounts'}>◉</button><button class="icon-button" type="button" on:click={onRefresh} aria-label="Refresh summary" title={updatedAt ? `Updated ${updatedAt.toLocaleString()}` : 'Refresh summary'}>↻</button>{#if updatedAt}<small class="updated">Updated {updatedAt.toLocaleString()}</small>{/if}</div></div>
-  {#if data}
+  {#if error}<section class="route-error" role="alert"><h2>Unable to load Summary</h2><p>{error}</p><button type="button" on:click={onRetry}>Retry Summary</button></section>
+  {:else if data}
     <div class="summary-period"><label>Period<select bind:value={period} on:change={onPeriodChange}><option value="30">Last 30 days</option><option value="90">Last 90 days</option><option value="365">Last 12 months</option><option value="all">All time</option></select></label></div>
     <div class="summary-total"><span>{periodLabel(data.period)} · {data.start} to {data.end}</span><strong>{money(data.totalCents)}</strong><small>{data.count} expenses</small></div>
     <section class="summary-visuals">

@@ -60,6 +60,7 @@
   let hideAmounts = false;
   let summaryPeriod = '90';
   let summaryData = null;
+  let summaryError = '';
   let homeError = '';
   let categoryPlanData = null;
   let categoryPlanError = '';
@@ -102,6 +103,7 @@
   let reviewLaterId = '';
   let reviewLaterNote = '';
   let reviewLaterBusy = false;
+  let reviewLaterError = '';
   let reviewLaterTransaction = null;
   let reviewLaterDialog;
   let summaryUpdatedAt = null;
@@ -245,7 +247,7 @@
     boot = data;
     transactions = data.transactions; homeTransactions = data.transactions; recentUpdatedAt = new Date();
     signedIn = true;
-    if (refreshView) await applyView(view, routeTransactionId);
+    if (refreshView) await applyView(view, routeTransactionId, routeAccountId);
     if (announce) await announceRoute({ view, transactionId: routeTransactionId, accountId: routeAccountId });
   }
 
@@ -312,7 +314,7 @@
     homeError = '';
     try {
       await Promise.all([loadHomeReviews(), loadSummary()]);
-      if (homeReviewError) throw Error(homeReviewError);
+      if (homeReviewError || summaryError) throw Error(homeReviewError || summaryError);
     } catch (error) { homeError = error.message || 'Unable to load Home.'; }
   }
 
@@ -518,15 +520,15 @@
     if (!(event.target instanceof Element) || !event.target.closest('.review-open-edit')) return;
     event.preventDefault(); event.stopPropagation(); void editMatchedReviewTransaction();
   }
-  function openReviewLater(row) { reviewLaterTransaction = row; reviewLaterId = row?.id || ''; reviewLaterNote = ''; tick().then(() => reviewLaterDialog?.showModal()); }
-  function closeReviewLater() { if (reviewLaterDialog?.open) reviewLaterDialog.close(); else { reviewLaterTransaction = null; reviewLaterId = ''; reviewLaterNote = ''; } }
+  function openReviewLater(row) { reviewLaterTransaction = row; reviewLaterId = row?.id || ''; reviewLaterNote = ''; reviewLaterError = ''; tick().then(() => reviewLaterDialog?.showModal()); }
+  function closeReviewLater() { if (reviewLaterDialog?.open) reviewLaterDialog.close(); else { reviewLaterTransaction = null; reviewLaterId = ''; reviewLaterNote = ''; reviewLaterError = ''; } }
   function closeReviewLaterOnBackdrop(event) { if (event.target === reviewLaterDialog) reviewLaterDialog.close(); }
   function startReviewLater() { if (reviewDetail) openReviewLater(reviewDetail); }
   async function saveReviewLater() {
     if (!reviewLaterId || reviewLaterBusy) return;
-    reviewLaterBusy = true; reviewsError = '';
+    reviewLaterBusy = true; reviewLaterError = '';
     try { const transactionId = reviewLaterId; const result = await request('/api/reviews/later', { csrf, method: 'POST', body: { transactionId, note: reviewLaterNote } }); closeReviewLater(); showNotice({ text: result.existing ? 'Already saved for review later.' : 'Saved for review later.', transactionId }); if (view === 'reviews') { reviewsStatus = 'open'; await loadReviews(); } }
-    catch (error) { reviewsError = error.message; }
+    catch (error) { reviewLaterError = error.message; }
     finally { reviewLaterBusy = false; }
   }
   async function auditHistoricalReviews() { if (reviewAuditing) return; reviewAuditing = true; reviewsError = ''; reviewAuditNotice = ''; try { const result = await request('/api/reviews/audit-history', { csrf, method: 'POST', body: {} }); reviewsStatus = 'completed'; reviewAuditNotice = result.staged ? `${result.staged} verified historical imports added.` : result.existing ? 'Historical imports are already shown.' : 'No verified historical imports found.'; await loadReviews(); } catch (error) { reviewsError = error.message; } finally { reviewAuditing = false; } }
@@ -981,9 +983,14 @@
 
   async function loadSummary(force = false) {
     hoveredMonth = null;
-    let data = summaryCache.get(summaryPeriod);
-    if (!data || force) { data = await api.summary(summaryPeriod, force); summaryCache.set(summaryPeriod, data); }
-    summaryData = data; summaryUpdatedAt = new Date();
+    summaryError = '';
+    try {
+      let data = summaryCache.get(summaryPeriod);
+      if (!data || force) { data = await api.summary(summaryPeriod, force); summaryCache.set(summaryPeriod, data); }
+      summaryData = data; summaryUpdatedAt = new Date();
+    } catch (error) {
+      summaryError = error.message || 'Unable to load Summary.';
+    }
   }
 
   function chatContext() {
@@ -1152,10 +1159,11 @@
       {:else if view === 'transaction'}
         <TransactionRoute detail={transactionDetail} error={transactionDetailError} {money} {splitSharePercent} onBack={() => show('ledger')} onEdit={(detail) => { editTransaction(detail); show('home', { transactionId: detail.id }); }} />
       {:else if view === 'categories'}
-        <CategoryPlan data={categoryPlanData} error={categoryPlanError} bind:month={categoryPlanMonth} {money} percent={categoryPlanPercent} onMonthChange={loadCategoryPlan} />
+        <CategoryPlan data={categoryPlanData} error={categoryPlanError} bind:month={categoryPlanMonth} {money} percent={categoryPlanPercent} onMonthChange={loadCategoryPlan} onRetry={loadCategoryPlan} />
       {:else if view === 'summary'}
         <Summary
           data={summaryData}
+          error={summaryError}
           bind:period={summaryPeriod}
           updatedAt={summaryUpdatedAt}
           {hideAmounts}
@@ -1175,6 +1183,7 @@
           onRefresh={() => loadSummary(true)}
           onToggleAmounts={toggleAmounts}
           onOpenLedger={openLedger}
+          onRetry={() => loadSummary(true)}
         />
       {:else if view === 'accounts'}
         <Accounts
@@ -1268,7 +1277,7 @@
       </RouteOutlet>
     </section>
     {#if editNotice}<aside class="edit-notice" role="status"><span>{editNotice.text}</span>{#if editNotice.transactionId}<button class="secondary" on:click={viewSavedTransaction}>View transaction</button>{/if}</aside>{/if}
-    {#if reviewLaterTransaction}<dialog bind:this={reviewLaterDialog} class="review-later-modal" aria-modal="true" aria-labelledby="review-later-title" on:close={closeReviewLater} on:click={closeReviewLaterOnBackdrop}><button class="secondary review-later-close" type="button" on:click={closeReviewLater} aria-label="Close review later">×</button><span class="eyebrow">Review later</span><h2 id="review-later-title">{reviewLaterTransaction.merchant}</h2><p class="muted">{money(Math.abs(reviewLaterTransaction.amountCents))} · {reviewLaterTransaction.date}</p><form class="review-later-form" on:submit|preventDefault={saveReviewLater}><label for="review-later-note">Reminder<input id="review-later-note" bind:value={reviewLaterNote} placeholder="Waiting for repayment"></label><div><button disabled={reviewLaterBusy}>{reviewLaterBusy ? 'Saving…' : 'Save for later'}</button><button type="button" class="secondary" on:click={closeReviewLater}>Cancel</button></div></form></dialog>{/if}
+    {#if reviewLaterTransaction}<dialog bind:this={reviewLaterDialog} class="review-later-modal" aria-modal="true" aria-labelledby="review-later-title" on:close={closeReviewLater} on:click={closeReviewLaterOnBackdrop}><button class="secondary review-later-close" type="button" on:click={closeReviewLater} aria-label="Close review later">×</button><span class="eyebrow">Review later</span><h2 id="review-later-title">{reviewLaterTransaction.merchant}</h2><p class="muted">{money(Math.abs(reviewLaterTransaction.amountCents))} · {reviewLaterTransaction.date}</p><form class="review-later-form" on:submit|preventDefault={saveReviewLater}><label for="review-later-note">Reminder<input id="review-later-note" bind:value={reviewLaterNote} placeholder="Waiting for repayment"></label>{#if reviewLaterError}<output class="error" role="alert">{reviewLaterError}</output>{/if}<div><button disabled={reviewLaterBusy}>{reviewLaterBusy ? 'Saving…' : 'Save for later'}</button><button type="button" class="secondary" on:click={closeReviewLater}>Cancel</button></div></form></dialog>{/if}
     {#if receiptPreviewOpen && pendingReceiptPreview}<ReceiptPreview preview={pendingReceiptPreview} onClose={() => receiptPreviewOpen = false} />{/if}
     {#if chatOpen}<ChatDrawer bind:tab={chatTab} jobs={assistantJobs} bind:text={chatText} {csrf} error={quickError} {receiptLoading} {pendingReceipt} {pendingReceiptPreview} {queueLabel} onClose={() => chatOpen = false} onTabChange={(next) => chatTab = next} onSubmit={submitChat} onUpload={extractChatReceipt} onPreview={() => receiptPreviewOpen = true} onRemoveReceipt={clearPendingReceipt} />{/if}
 

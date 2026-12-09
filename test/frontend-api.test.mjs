@@ -485,8 +485,46 @@ test('keeps focus during ordinary boot refreshes', async () => {
   const app = await fs.readFile(new URL('../frontend/src/App.svelte', import.meta.url), 'utf8');
 
   assert.match(app, /async function loadBoot\(\{ refreshView = true, announce = false \} = \{\}\)/);
-  assert.match(app, /if \(refreshView\) await applyView\(view, routeTransactionId\);\s+if \(announce\) await announceRoute\(/);
+  assert.match(app, /if \(refreshView\) await applyView\(view, routeTransactionId, routeAccountId\);\s+if \(announce\) await announceRoute\(/);
   assert.match(app, /if \(session\.ok\) \{ csrf = \(await session\.json\(\)\)\.csrf; await loadBoot\(\{ announce: true \}\);/);
   assert.match(app, /csrf = data\.csrf; await loadBoot\(\{ announce: true \}\); await loadAssistantJobs\(\);/);
   assert.match(app, /await loadPlaid\(\); await loadBoot\(\);/);
+});
+
+test('restores the account deep link when boot refreshes the signed-in route', async () => {
+  const app = await fs.readFile(new URL('../frontend/src/App.svelte', import.meta.url), 'utf8');
+
+  assert.match(app, /if \(refreshView\) await applyView\(view, routeTransactionId, routeAccountId\);/);
+});
+
+test('keeps a failed Review later save inside its open dialog', async () => {
+  const app = await fs.readFile(new URL('../frontend/src/App.svelte', import.meta.url), 'utf8');
+
+  assert.match(app, /let reviewLaterError = '';/);
+  assert.match(app, /reviewLaterBusy = true; reviewLaterError = '';/);
+  assert.match(app, /catch \(error\) \{ reviewLaterError = error\.message; \}/);
+  assert.match(app, /<output class="error" role="alert">\{reviewLaterError\}<\/output>/);
+});
+
+test('offers named retry actions when Summary or Category Plan cannot load', async () => {
+  const root = new URL('../frontend/src/', import.meta.url);
+  const [app, summary, categoryPlan] = await Promise.all([
+    fs.readFile(new URL('App.svelte', root), 'utf8'),
+    fs.readFile(new URL('routes/Summary.svelte', root), 'utf8'),
+    fs.readFile(new URL('routes/CategoryPlan.svelte', root), 'utf8'),
+  ]);
+
+  assert.match(app, /<CategoryPlan data=\{categoryPlanData\} error=\{categoryPlanError\}[\s\S]*?onRetry=\{loadCategoryPlan\}/);
+  assert.match(app, /<Summary[\s\S]*?error=\{summaryError\}[\s\S]*?onRetry=\{\(\) => loadSummary\(true\)\}/);
+  assert.match(summary, /Unable to load Summary/);
+  assert.match(summary, /on:click=\{onRetry\}>Retry Summary<\/button>/);
+  assert.match(categoryPlan, /Unable to load Category Plan/);
+  assert.match(categoryPlan, /on:click=\{onRetry\}>Retry Category Plan<\/button>/);
+});
+
+test('keeps Summary failures recoverable without leaking an unhandled route error', async () => {
+  const app = await fs.readFile(new URL('../frontend/src/App.svelte', import.meta.url), 'utf8');
+
+  assert.match(app, /if \(homeReviewError \|\| summaryError\) throw Error\(homeReviewError \|\| summaryError\);/);
+  assert.doesNotMatch(app, /summaryError = error\.message \|\| 'Unable to load Summary\.';\s+throw error;/);
 });
