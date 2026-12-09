@@ -42,7 +42,7 @@
       <div>
         <p>{row.source === 'receipt' ? 'Receipt review' : row.source === 'manual' ? 'Review later' : 'Bank import'}</p>
         <h2 id="review-panel-title">{row.merchant || (row.source === 'receipt' ? 'Receipt uploaded' : 'Transaction')}</h2>
-        <span>{accountName(row)} {#if row.amountCents != null}· {money(Math.abs(row.amountCents))}{/if}</span>
+        <span>{row.date} · {accountName(row)} {#if row.amountCents != null}· {money(Math.abs(row.amountCents))}{/if}</span>
       </div>
     </header>
 

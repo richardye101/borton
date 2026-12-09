@@ -49,7 +49,7 @@
         use:rowButton={row}
         on:click={() => select(row)}
       >
-        <span class="review-queue-main"><strong>{row.merchant || (row.source === 'receipt' ? 'Receipt uploaded' : 'Transaction')}</strong><small>{accountName(row)} · {sourceLabel(row)}</small></span>
+        <span class="review-queue-main"><strong>{row.merchant || (row.source === 'receipt' ? 'Receipt uploaded' : 'Transaction')}</strong><small>{row.date} · {accountName(row)} · {sourceLabel(row)}</small></span>
         {#if row.amountCents != null}<strong class="review-queue-amount">{money(Math.abs(row.amountCents))}</strong>{/if}
       </button>
     {/each}

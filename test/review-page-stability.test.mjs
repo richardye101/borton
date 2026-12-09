@@ -117,3 +117,13 @@ test('moves focus into the replacement active panel after completing a review', 
   assert.match(panel, /export function focusPanel\(\)/);
   assert.match(panel, /tabindex="-1"/);
 });
+
+test('shows the transaction date in the review queue and active panel', async () => {
+  const [queue, panel] = await Promise.all([
+    source('../frontend/src/components/reviews/ReviewQueue.svelte'),
+    source('../frontend/src/components/reviews/ReviewPanel.svelte'),
+  ]);
+
+  assert.match(queue, /\{row\.date\}/);
+  assert.match(panel, /\{row\.date\}/);
+});
