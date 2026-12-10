@@ -29,6 +29,11 @@
   function sourceLabel(row) {
     return row.source === 'manual' ? 'Review later' : row.source === 'receipt' ? 'Receipt' : 'Bank import';
   }
+
+  function ocrStatus(localOcr, status) {
+    const stage = { ocr: 'Reading receipt', structuring: 'Structuring receipt', validating: 'Validating receipt' }[localOcr?.stage] || localOcr?.stage || { processing: 'Processing receipt', retrying: 'Waiting to retry', failed: 'Extraction failed' }[status] || 'Queued';
+    return `OCR: ${stage}${Number.isFinite(localOcr?.elapsedMs) ? ` · ${(localOcr.elapsedMs / 1000).toFixed(1)}s` : ''}`;
+  }
 </script>
 
 <section class="review-queue" aria-labelledby="review-queue-title">
@@ -49,7 +54,7 @@
         use:rowButton={row}
         on:click={() => select(row)}
       >
-        <span class="review-queue-main"><strong>{row.merchant || (row.source === 'receipt' ? 'Receipt uploaded' : 'Transaction')}</strong><small>{row.date} · {accountName(row)} · {sourceLabel(row)}</small></span>
+        <span class="review-queue-main"><strong>{row.merchant || (row.source === 'receipt' ? 'Receipt uploaded' : 'Transaction')}</strong><small>{row.source === 'receipt' && !row.merchant ? ocrStatus(row.localOcr, row.status) : `${row.date} · ${accountName(row)} · ${sourceLabel(row)}`}</small></span>
         {#if row.amountCents != null}<strong class="review-queue-amount">{money(Math.abs(row.amountCents))}</strong>{/if}
       </button>
     {/each}

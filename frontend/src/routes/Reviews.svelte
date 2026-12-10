@@ -29,7 +29,7 @@
 
   $: receiptRows = rows.filter((row) => row.source === 'receipt');
   $: receiptCounts = ['queued', 'processing', 'retrying', 'match', 'new', 'failed'].map((state) => [state, receiptRows.filter((row) => row.status === state).length]);
-  $: openRows = rows.filter((row) => row.source !== 'receipt' || !['queued', 'processing', 'retrying', 'failed'].includes(row.status));
+  $: openRows = rows;
   $: receiptSummary = receiptCounts.filter(([, count]) => count).map(([state, count]) => `${count} ${state === 'match' ? 'matched' : state}`).join(', ');
 </script>
 

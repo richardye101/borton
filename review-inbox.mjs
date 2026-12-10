@@ -53,6 +53,11 @@ export function createReviewInbox({ filePath, receiptDir, now = Date.now } = {})
       Object.assign(row, { status: 'retrying', lastError: 'Processing interrupted; retrying.', nextAt: now(), updatedAt: now() });
       recovered = true;
     }
+    if (row.source === 'receipt' && row.status === 'completed' && row.imagePath && !row.imageExpiresAt) {
+      row.imageExpiresAt = (row.updatedAt || now()) + 7 * DAY;
+      delete row.expiresAt;
+      recovered = true;
+    }
     if (['plaid', 'legacy_import'].includes(row.source) && row.suggestion?.status === 'processing') {
       Object.assign(row.suggestion, { status: 'queued', lastError: 'Processing interrupted; retrying.', nextAt: now() });
       row.updatedAt = now();
@@ -110,7 +115,7 @@ export function createReviewInbox({ filePath, receiptDir, now = Date.now } = {})
       const found = state.reviews.find((row) => row.id === id); if (found) return publicRow(found);
       fs.mkdirSync(receiptDir, { recursive: true, mode: 0o700 }); const imagePath = path.join(receiptDir, hash);
       fs.writeFileSync(imagePath, bytes, { mode: 0o600 }); fs.chmodSync(imagePath, 0o600);
-      const row = { id, source: 'receipt', status: 'queued', imagePath, mime: file.mime, hash, createdAt: now(), updatedAt: now(), expiresAt: now() + 30 * DAY, candidates: [], audit: [] };
+      const row = { id, source: 'receipt', status: 'queued', imagePath, mime: file.mime, hash, createdAt: now(), updatedAt: now(), candidates: [], audit: [] };
       state.reviews.push(row); save(); return publicRow(row);
     },
     readReceipt(id) {
@@ -121,6 +126,15 @@ export function createReviewInbox({ filePath, receiptDir, now = Date.now } = {})
     startReceipt(id) {
       const row = state.reviews.find((entry) => entry.id === id); if (!row || row.source !== 'receipt') throw new Error('Receipt review not found.');
       Object.assign(row, { status: 'processing', lastError: '', nextAt: null, updatedAt: now() }); save(); return publicRow(row);
+    },
+    updateReceiptProgress(id, progress = {}) {
+      const row = state.reviews.find((entry) => entry.id === id); if (!row || row.source !== 'receipt') throw new Error('Receipt review not found.');
+      const stage = String(progress.stage || '');
+      if (!['queued', 'ocr', 'structuring', 'validating', 'ready', 'failed'].includes(stage)) throw new Error('Invalid receipt OCR stage.');
+      const localOcr = { stage };
+      if (Number.isFinite(progress.elapsedMs) && progress.elapsedMs >= 0) localOcr.elapsedMs = progress.elapsedMs;
+      for (const key of ['startedAt', 'completedAt']) if (typeof progress[key] === 'string') localOcr[key] = progress[key];
+      row.localOcr = localOcr; row.updatedAt = now(); save(); return publicRow(row);
     },
     completeReceipt(id, extraction = {}) {
       const row = state.reviews.find((entry) => entry.id === id); if (!row || row.source !== 'receipt') throw new Error('Receipt review not found.');
@@ -187,13 +201,14 @@ export function createReviewInbox({ filePath, receiptDir, now = Date.now } = {})
       if (!row || row.operation?.id !== operationId || row.operation.status !== 'pending') throw new Error('Review operation not found.');
       row.status = 'completed'; row.operation.status = 'complete'; row.operation.lastError = ''; row.operation.result = clone(result || {});
       row.resolution = { ...clone(row.operation.decision), ...clone(result || {}) }; row.updatedAt = now();
+      if (row.source === 'receipt') row.imageExpiresAt = now() + 7 * DAY;
       row.audit.push({ at: now(), decision: clone(row.resolution) }); save(); return publicRow(row);
     },
     resolve(id, decision, nextStatus = 'completed') {
       const row = state.reviews.find((entry) => entry.id === id); if (!row) throw new Error('Review not found.');
       if (row.status === 'completed') return publicRow(row);
       if (!['completed', 'needs_categorization'].includes(nextStatus)) throw new Error('Invalid review status.');
-      row.status = nextStatus; row.resolution = clone(decision || {}); row.updatedAt = now(); row.audit.push({ at: now(), decision: clone(decision || {}) }); save(); return publicRow(row);
+      row.status = nextStatus; row.resolution = clone(decision || {}); row.updatedAt = now(); if (row.source === 'receipt' && nextStatus === 'completed') row.imageExpiresAt = now() + 7 * DAY; row.audit.push({ at: now(), decision: clone(decision || {}) }); save(); return publicRow(row);
     },
     resolveCategorization(transactionId) {
       let resolved = 0;
@@ -220,7 +235,7 @@ export function createReviewInbox({ filePath, receiptDir, now = Date.now } = {})
     },
     cleanup() {
       let removed = 0;
-      for (const row of state.reviews) if (row.imagePath && row.expiresAt <= now() && fs.existsSync(row.imagePath)) { fs.unlinkSync(row.imagePath); delete row.imagePath; row.imageExpiredAt = now(); removed += 1; }
+      for (const row of state.reviews) if (row.imagePath && row.imageExpiresAt <= now() && fs.existsSync(row.imagePath)) { fs.unlinkSync(row.imagePath); delete row.imagePath; row.imageExpiredAt = now(); removed += 1; }
       if (removed) save(); return { removed };
     },
   };

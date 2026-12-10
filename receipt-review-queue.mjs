@@ -31,7 +31,7 @@ export function createReceiptReviewQueue({ inbox, extractor, matchReceipt = asyn
         try {
           inbox.startReceipt?.(row.id);
           const image = inbox.readReceipt(row.id);
-          const result = await extractor.extractImage(image.buffer, image.mime);
+          const result = await extractor.extractImage(image.buffer, image.mime, { onProgress: (progress) => inbox.updateReceiptProgress?.(row.id, progress) });
           const receipt = normalizeReceipts(result)[0];
           inbox.completeReceipt(row.id, receipt ? { ...receipt, amountCents: Math.round(receipt.total * 100), candidates: [], ...await matchReceipt({ row, receipt }) } : { status: 'failed', lastError: 'No receipt found.' });
         } catch (error) {

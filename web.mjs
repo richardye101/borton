@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createActualWeb } from './actual-web.mjs';
-import { createReceiptExtractor } from './receipt-extractor.mjs';
+import { createEmmyReceiptExtractor, createReceiptExtractor } from './receipt-extractor.mjs';
 import { createAudioTranscriber, createGroqAudioTranscriber } from './audio-transcriber.mjs';
 import { createWebApplication } from './web-app.mjs';
 import { createWebAgent } from './web-agent.mjs';
@@ -110,7 +110,8 @@ const generateText = async (kind, parts, responseSchema) => {
 };
 const cardmap = fs.existsSync(path.join(root, 'cardmap.json')) ? JSON.parse(fs.readFileSync(path.join(root, 'cardmap.json'), 'utf8')) : {};
 const actual = createActualWeb({ api: actualApi, dataDir, lockPath: path.resolve(root, cfg.actual.dataDir, 'actual.lock'), currency: cfg.defaults?.currency || 'CAD', timezone: cfg.agent?.timezone || 'America/Toronto', owedAccountFormat: cfg.defaults?.owedAccountFormat || 'Owed by {name}', cardmap });
-const receiptExtractor = createReceiptExtractor({ generate: (parts, responseSchema) => gateway.run('receipt', { parts, responseSchema }), maxBytes: web.maxUploadBytes || 10 * 1024 * 1024 });
+const localReceiptExtract = createEmmyReceiptExtractor({ url: process.env.BORTON_OCR_URL, token: process.env.BORTON_OCR_TOKEN });
+const receiptExtractor = createReceiptExtractor({ generate: (parts, responseSchema) => gateway.run('receipt', { parts, responseSchema }), localExtract: localReceiptExtract, maxBytes: web.maxUploadBytes || 10 * 1024 * 1024 });
 const inbox = createReviewInbox({ filePath: path.join(dataDir, 'reviews.json'), receiptDir: path.join(dataDir, 'review-receipts') });
 let reviews;
 const receiptQueue = createReceiptReviewQueue({ inbox, extractor: receiptExtractor, matchReceipt: (input) => reviews.matchReceipt(input) });

@@ -63,3 +63,30 @@ test('adds match evidence supplied for a successful receipt scan', async () => {
   await queue.run();
   assert.deepEqual(row, { id: 'receipt:matched', status: 'processing', mime: 'image/png', nextAt: 0, merchant: 'Coffee', total: 4.5, date: '2026-11-07', amountCents: 450, accountId: 'a1', account: 'Visa', candidates: [{ id: 'actual-1', confidence: 'strong' }], note: 'Coffee' });
 });
+
+test('persists safe local OCR progress while processing a receipt', async () => {
+  const row = { id: 'receipt:progress', status: 'queued', mime: 'image/png', nextAt: 0 };
+  const updates = [];
+  const inbox = {
+    list: () => [row],
+    readReceipt: () => ({ buffer: Buffer.from('receipt'), mime: 'image/png' }),
+    startReceipt: () => Object.assign(row, { status: 'processing' }),
+    updateReceiptProgress: (id, progress) => updates.push([id, progress]),
+    completeReceipt: (id, extraction) => Object.assign(row, extraction),
+    retryReceipt: assert.fail,
+    failReceipt: assert.fail,
+    cleanup: () => ({ removed: 0 }),
+  };
+  const extractor = {
+    async extractImage(buffer, mime, { onProgress }) {
+      assert.equal(buffer.toString(), 'receipt');
+      assert.equal(mime, 'image/png');
+      onProgress({ stage: 'ocr', elapsedMs: 12, startedAt: '2026-12-10T00:00:00Z' });
+      return { receipts: [{ merchant: 'Coffee', total: 4.5 }] };
+    },
+  };
+
+  await createReceiptReviewQueue({ inbox, minIntervalMs: 0, autoStart: false, extractor }).run();
+
+  assert.deepEqual(updates, [['receipt:progress', { stage: 'ocr', elapsedMs: 12, startedAt: '2026-12-10T00:00:00Z' }]]);
+});

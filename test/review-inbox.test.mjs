@@ -88,17 +88,31 @@ test('retains terminal receipt extraction failures instead of reopening them as 
   assert.equal(completed.lastError, 'No receipt found.');
 });
 
-test('removes receipt image bytes after thirty days without losing review metadata', () => {
+test('retains receipt image bytes until seven days after the review settles', () => {
   let time = 1000; const directory = temp(); const inbox = createReviewInbox({ filePath: path.join(directory, 'reviews.json'), receiptDir: path.join(directory, 'receipts'), now: () => time });
   const staged = inbox.stageReceipt({ buffer: Buffer.from('delete later'), mime: 'image/png' });
   const imagePath = inbox.readReceipt(staged.id).path;
-  time += 30 * 86_400_000;
+  inbox.completeReceipt(staged.id, { merchant: 'Store', total: 1 });
+  inbox.resolve(staged.id, { action: 'ignore', status: 'complete' });
+  time += 7 * 86_400_000 - 1;
+  assert.deepEqual(inbox.cleanup(), { removed: 0 });
+  assert.equal(fs.existsSync(imagePath), true);
+  time += 1;
   assert.deepEqual(inbox.cleanup(), { removed: 1 });
   assert.equal(fs.existsSync(imagePath), false);
   const retained = inbox.list({ status: 'all' }).find((row) => row.id === staged.id);
-  assert.equal(retained.imagePath, undefined);
   assert.equal(retained.imageExpiredAt, time);
   assert.equal(retained.hash, staged.hash);
+});
+
+test('migrates settled receipt images to the seven-day retention deadline', () => {
+  const directory = temp(); const filePath = path.join(directory, 'reviews.json'); const receiptDir = path.join(directory, 'receipts'); const imagePath = path.join(receiptDir, 'receipt');
+  fs.mkdirSync(receiptDir, { recursive: true }); fs.writeFileSync(imagePath, 'private');
+  fs.writeFileSync(filePath, JSON.stringify({ version: 1, reviews: [{ id: 'receipt:old', source: 'receipt', status: 'completed', imagePath, updatedAt: 1000, audit: [] }] }));
+  const inbox = createReviewInbox({ filePath, receiptDir, now: () => 1000 + 7 * 86_400_000 });
+
+  assert.deepEqual(inbox.cleanup(), { removed: 1 });
+  assert.equal(fs.existsSync(imagePath), false);
 });
 
 test('returns a bounded open-review page with stable order, total, and attention markers', () => {

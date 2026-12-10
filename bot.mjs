@@ -12,7 +12,7 @@ import { createActualTools, ToolError } from './actual-tools.mjs';
 import { createAgent, createGeminiGenerate, createGroqGenerate, createOpenAiGenerate, isAgentRequest, isReceiptEdit } from './agent.mjs';
 import { createRetryQueue, guardActualWrites, RetryableError, QueueStorageError, retryAfterMs } from './retry-queue.mjs';
 import { findLikelyDuplicates, isValidExpenseDate, normalizeReceipts, withPayeeNames } from './receipt-utils.mjs';
-import { createReceiptExtractor, RECEIPT_SCHEMA } from './receipt-extractor.mjs';
+import { createEmmyReceiptExtractor, createReceiptExtractor, RECEIPT_SCHEMA } from './receipt-extractor.mjs';
 import { withActualLock } from './actual-lock.mjs';
 import { createAiFallbackRoutes, createAiGateway } from './ai-gateway.mjs';
 
@@ -523,8 +523,10 @@ const telegramGateway = createAiGateway({
     ...(LOCAL_AI ? { openai: { receipt: localJsonGenerate, text: localJsonGenerate } } : {}),
   },
 });
+const localReceiptExtract = createEmmyReceiptExtractor({ url: process.env.BORTON_OCR_URL, token: process.env.BORTON_OCR_TOKEN });
+const receiptExtractor = createReceiptExtractor({ generate: (parts, schema) => telegramGateway.run('receipt', { parts, schema }), localExtract: localReceiptExtract });
 async function extractReceipt(buf, mime) {
-  return createReceiptExtractor({ generate: (parts, schema) => telegramGateway.run('receipt', { parts, schema }) }).extractImage(buf, mime);
+  return receiptExtractor.extractImage(buf, mime);
 }
 
 // ---------- Split helpers (person -> "Owed by {name}" account) ----------
