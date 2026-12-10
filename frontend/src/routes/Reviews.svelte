@@ -34,9 +34,8 @@
 </script>
 
 <section class="reviews-page">
-  <div class="reviews-heading"><h1>Reviews</h1><p>Confirm each change before it reaches Actual.</p></div>
+  <div class="reviews-heading"><div><h1>Reviews</h1><p>Confirm each change before it reaches Actual.</p></div><label class="receipt-upload"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h3l1.5-2h7L17 7h3a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1Z"/><circle cx="12" cy="13" r="3"/></svg><span>{uploading ? 'Queueing…' : 'Scan Receipts'}</span><input type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif" multiple capture="environment" disabled={uploading} on:change={onUpload}></label></div>
   <div class="reviews-tools">
-    <label class="receipt-upload"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h3l1.5-2h7L17 7h3a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1Z"/><circle cx="12" cy="13" r="3"/></svg><span>{uploading ? 'Queueing…' : 'Scan Receipts'}</span><input type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif" multiple capture="environment" disabled={uploading} on:change={onUpload}></label>
     <select bind:value={status} on:change={onStatusChange} aria-label="Review status"><option value="open">Open</option><option value="completed">Completed</option><option value="all">All</option></select>
     {#if status === 'completed'}<button class="secondary" on:click={onAudit} disabled={auditing}>{auditing ? 'Checking…' : 'Review Past Imports'}</button>{/if}
     <button class="secondary" on:click={onRefresh}>Refresh</button>

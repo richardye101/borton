@@ -40,9 +40,9 @@ test('makes repeated and destructive review actions clear and keyboard-safe', as
     source('app.css'),
   ]);
 
-  assert.match(reviews, /Scan Receipts/);
-  assert.match(reviews, /<label class="receipt-upload"><svg[^>]*aria-hidden="true"/);
+  assert.match(reviews, /<div class="reviews-heading"><div><h1>Reviews<\/h1><p>[^<]*<\/p><\/div><label class="receipt-upload"><svg[^>]*aria-hidden="true"/);
   assert.match(reviews, /type="file"[^>]*multiple[^>]*capture="environment"/);
+  assert.match(reviews, /<div class="reviews-tools">[\s\S]*?<select bind:value={status}/);
   assert.match(reviews, /class="receipt-status" aria-live="polite"/);
   assert.match(app, /action === 'ignore' && !confirm\('Ignore this review\? It will remain in completed history\.'\)/);
   assert.match(app, /<span>Add Expense in Chat<\/span>/);
