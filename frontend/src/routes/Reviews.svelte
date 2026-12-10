@@ -36,13 +36,13 @@
 <section class="reviews-page">
   <div class="reviews-heading"><h1>Reviews</h1><p>Confirm each change before it reaches Actual.</p></div>
   <div class="reviews-tools">
-    <label class="receipt-upload">{uploading ? 'Queueing…' : 'Upload Receipts'}<input type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif" multiple disabled={uploading} on:change={onUpload}></label>
+    <label class="receipt-upload"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h3l1.5-2h7L17 7h3a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1Z"/><circle cx="12" cy="13" r="3"/></svg><span>{uploading ? 'Queueing…' : 'Scan Receipts'}</span><input type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif" multiple capture="environment" disabled={uploading} on:change={onUpload}></label>
     <select bind:value={status} on:change={onStatusChange} aria-label="Review status"><option value="open">Open</option><option value="completed">Completed</option><option value="all">All</option></select>
     {#if status === 'completed'}<button class="secondary" on:click={onAudit} disabled={auditing}>{auditing ? 'Checking…' : 'Review Past Imports'}</button>{/if}
     <button class="secondary" on:click={onRefresh}>Refresh</button>
   </div>
   <form class="review-search" on:submit|preventDefault={onSearch}><label class="sr-only" for="review-search">Search Reviews</label><input id="review-search" bind:value={query} placeholder="Search merchant, account, or institution"><button>Search</button></form>
-  {#if receiptSummary}<output class="receipt-status">Receipt queue: {receiptSummary}</output>{/if}
+  <output class="receipt-status" aria-live="polite">{uploading ? 'Adding receipts to the queue.' : receiptSummary ? `Receipt queue: ${receiptSummary}` : 'No receipts in the queue.'}</output>
   {#if auditNotice}<output class="audit-notice">{auditNotice}</output>{/if}
 
   {#if status === 'open'}
@@ -84,7 +84,8 @@
   .reviews-heading p { margin-block-start: .35rem; }
   .reviews-tools, .review-search { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; margin-block-end: .75rem; }
   .reviews-tools select { inline-size: auto; min-inline-size: 8rem; }
-  .receipt-upload { display: inline-flex; align-items: center; min-block-size: 2.5rem; padding: .5rem .75rem; border-radius: .55rem; background: var(--color-accent); color: #fff; cursor: pointer; font-size: .9rem; font-weight: 650; }
+  .receipt-upload { display: inline-flex; align-items: center; gap: .5rem; min-block-size: 2.5rem; padding: .5rem .75rem; border-radius: .55rem; background: var(--color-accent); color: #fff; cursor: pointer; font-size: .9rem; font-weight: 650; }
+  .receipt-upload svg { inline-size: 1rem; block-size: 1rem; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.8; }
   .receipt-upload input { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip: rect(0 0 0 0); }
   .review-search input { flex: 1 1 18rem; }
   .receipt-status, .audit-notice { display: block; margin-block: .75rem; font-size: .875rem; }

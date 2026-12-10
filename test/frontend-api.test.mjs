@@ -277,7 +277,7 @@ test('shows an action-oriented empty state for Reviews instead of an empty table
   ]);
   assert.match(inbox, /No Open Reviews/);
   assert.match(inbox, /New bank transactions and receipts appear here/);
-  assert.match(reviews, /Upload Receipts/);
+  assert.match(reviews, /Scan Receipts/);
 });
 
 test('lets the completed Reviews view audit and display verified historical imports', async () => {
@@ -296,7 +296,7 @@ test('renders the desktop sidebar navigation', async () => {
   assert.match(app, /<aside class="workspace-nav"><h1>Borton<\/h1>/);
   assert.match(app, /pathForRoute\('accounts'\)/);
   assert.match(app, /class:active=\{view === 'reviews'\}/);
-  assert.match(app, /<span>Add expense<\/span>/);
+  assert.match(app, /<span>Add Expense in Chat<\/span>/);
 });
 
 test('keeps Ledger directly after Home in desktop and mobile navigation', async () => {

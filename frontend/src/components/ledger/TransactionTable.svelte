@@ -79,12 +79,12 @@
           <td class="amount"><input id={`edit-${row.id}-amount`} bind:value={edit.amount} inputmode="decimal" aria-label="Amount"></td>
           <td class="edit-actions">
             {#if edit.hasSharedDebt}
-              <button class="table-icon secondary" type="button" disabled title="Already a shared expense" aria-label="Already a shared expense">÷</button>
+              <button class="table-icon secondary" type="button" disabled title="Already a shared expense" aria-label="Already a shared expense"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4 16 20M16 4 8 20"/></svg></button>
             {:else}
-              <button class="table-icon secondary" type="button" on:click={onStartSplit} disabled={savingEdit} title="Convert to shared expense" aria-label="Convert to shared expense">÷</button>
+              <button class="table-icon secondary" type="button" on:click={onStartSplit} disabled={savingEdit} title="Convert to shared expense" aria-label="Convert to shared expense"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4 16 20M16 4 8 20"/></svg></button>
             {/if}
-            <button class="table-icon" type="button" on:click={onConfirmEdit} disabled={savingEdit} title="Save changes" aria-label="Save changes">✓</button>
-            <button class="table-icon secondary" type="button" on:click={onCancelEdit} title="Cancel editing" aria-label="Cancel editing">×</button>
+            <button class="table-icon" type="button" on:click={onConfirmEdit} disabled={savingEdit} title="Save changes" aria-label="Save changes"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 4 4L19 6"/></svg></button>
+            <button class="table-icon secondary" type="button" on:click={onCancelEdit} title="Cancel editing" aria-label="Cancel editing"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
           </td>
         {:else}
           <td><button class="cell-edit" type="button" on:click={() => onEdit(row, 'date', source)}>{row.date}</button></td>
@@ -109,7 +109,7 @@
           <td class="amount"><button class="cell-edit" type="button" on:click={() => onEdit(row, 'amount', source)}>{#if row.splitDetails?.length || row.sharedDebt}<small class="split-total">Total</small>{/if}{money(row.amountCents)}</button></td>
           <td class="row-actions">
             <button class="row-action" type="button" on:click={() => onEdit(row, 'merchant', source)} aria-label="Edit expense" title="Edit expense"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4Z"/></svg></button>
-            <button class="row-action secondary" type="button" on:click={() => onReviewLater(row)} aria-label="Review later" title="Review later">◷</button>
+            <button class="row-action secondary" type="button" on:click={() => onReviewLater(row)} aria-label="Review later" title="Review later"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 7v5l3 2"/></svg></button>
           </td>
         {/if}
       </tr>

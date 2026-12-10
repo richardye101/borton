@@ -23,12 +23,33 @@ test('supporting workflow routes compile with their real controls', async () => 
   }
 
   assert.match(routes[0], /accept="image\/jpeg,image\/png,image\/webp,image\/heic,image\/heif"/);
-  assert.match(routes[0], /Upload Receipts/);
+  assert.match(routes[0], /Scan Receipts/);
   assert.match(routes[1], /Don't import/);
   assert.match(routes[1], /Sync now/);
   assert.match(routes[2], /Save expenses/);
   assert.match(routes[3], /Read receipt/);
   assert.match(routes[3], /Add in Chat/);
+});
+
+test('makes repeated and destructive review actions clear and keyboard-safe', async () => {
+  const [app, reviews, connections, transactions, css] = await Promise.all([
+    source('App.svelte'),
+    source('routes/Reviews.svelte'),
+    source('routes/Connections.svelte'),
+    source('components/ledger/TransactionTable.svelte'),
+    source('app.css'),
+  ]);
+
+  assert.match(reviews, /Scan Receipts/);
+  assert.match(reviews, /<label class="receipt-upload"><svg[^>]*aria-hidden="true"/);
+  assert.match(reviews, /type="file"[^>]*multiple[^>]*capture="environment"/);
+  assert.match(reviews, /class="receipt-status" aria-live="polite"/);
+  assert.match(app, /action === 'ignore' && !confirm\('Ignore this review\? It will remain in completed history\.'\)/);
+  assert.match(app, /<span>Add Expense in Chat<\/span>/);
+  assert.match(connections, /<button class="danger"/);
+  assert.match(connections, /Save accounts<\/button><button class="danger"/);
+  assert.match(transactions, /aria-label="Review later"[^>]*><svg/);
+  assert.match(css, /\.cell-edit:focus-visible,\s*\.row-action:focus-visible\{[^}]*outline:/);
 });
 
 test('chat and receipt overlays compile with keyboard-safe controls', async () => {
