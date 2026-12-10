@@ -88,11 +88,11 @@ test('retains terminal receipt extraction failures instead of reopening them as 
   assert.equal(completed.lastError, 'No receipt found.');
 });
 
-test('retains receipt image bytes until seven days after the review settles', () => {
+test('retains failed receipt image bytes until seven days after the review settles', () => {
   let time = 1000; const directory = temp(); const inbox = createReviewInbox({ filePath: path.join(directory, 'reviews.json'), receiptDir: path.join(directory, 'receipts'), now: () => time });
   const staged = inbox.stageReceipt({ buffer: Buffer.from('delete later'), mime: 'image/png' });
   const imagePath = inbox.readReceipt(staged.id).path;
-  inbox.completeReceipt(staged.id, { merchant: 'Store', total: 1 });
+  inbox.failReceipt(staged.id, 'Emmy OCR HTTP 401.');
   inbox.resolve(staged.id, { action: 'ignore', status: 'complete' });
   time += 7 * 86_400_000 - 1;
   assert.deepEqual(inbox.cleanup(), { removed: 0 });

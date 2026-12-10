@@ -58,7 +58,7 @@
       <button type="button" on:click={() => dispatch('complete', row)} disabled={busy}>{busy ? 'Saving…' : 'Mark Done'}</button>
     {:else if receiptPending}
       <p class="review-panel-copy" role="status">OCR Status: {ocrStatus(row.localOcr, row.status)}</p>
-      {#if row.status === 'failed'}<output class="error" role="alert">{row.lastError || 'Receipt extraction failed.'}</output>{/if}
+      {#if row.status === 'failed'}<output class="error" role="alert">{row.lastError || 'Receipt extraction failed.'}</output><button class="secondary" type="button" on:click={() => dispatch('ignore', row)} disabled={busy}>{busy ? 'Saving…' : 'Ignore Receipt'}</button>{/if}
     {:else}
       <form class="review-instructions" on:submit|preventDefault={() => dispatch('propose', row)}>
         <label>Instructions<textarea bind:value={row.instructionDraft} on:keydown={propose} rows="3" maxlength="1000" placeholder="Describe the category, note, or split you want" required disabled={pending(row) || busy}></textarea></label>

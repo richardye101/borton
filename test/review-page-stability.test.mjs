@@ -92,12 +92,15 @@ test('uses the focused inbox for open Reviews and keeps the selected row stable'
   assert.match(reviews, /onConfirm=\{onConfirm\}/);
 });
 
-test('shows batch receipt state while keeping queued receipts out of the active panel', async () => {
-  const reviews = await source('../frontend/src/routes/Reviews.svelte');
+test('shows terminal receipt failures in the active panel with an ignore action', async () => {
+  const [reviews, panel] = await Promise.all([
+    source('../frontend/src/routes/Reviews.svelte'),
+    source('../frontend/src/components/reviews/ReviewPanel.svelte'),
+  ]);
 
   assert.match(reviews, /Receipt queue:/);
-  assert.match(reviews, /'queued', 'processing', 'retrying', 'match', 'new', 'failed'/);
-  assert.match(reviews, /!\['queued', 'processing', 'retrying', 'failed'\]\.includes\(row\.status\)/);
+  assert.match(reviews, /\$: openRows = rows;/);
+  assert.match(panel, /\{#if row\.status === 'failed'\}[\s\S]*dispatch\('ignore', row\)[\s\S]*\{\/if\}\s*\{:else\}/);
 });
 
 test('returns to the mobile queue after the focused review panel closes', async () => {
