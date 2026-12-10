@@ -97,6 +97,7 @@
   let reviewFilters = { date: '', merchant: '', account: '', source: '', amount: '' };
   let reviewSort = { key: 'date', direction: 'desc' };
   let reviewUploading = false;
+  let reviewRefreshTimer = null;
   let reviewBusyId = '';
   let reviewAuditing = false;
   let reviewAuditNotice = '';
@@ -203,8 +204,8 @@
       document.documentElement.style.removeProperty('--borton-viewport-top');
       document.body.classList.remove('chat-open');
       if (receiptRetryTimer) clearTimeout(receiptRetryTimer);
+      stopReviewRefresh();
       clearTimeout(searchTimer);
-      if (pendingReceiptPreview.startsWith('blob:')) URL.revokeObjectURL(pendingReceiptPreview);
     };
   });
   $: if (typeof document !== 'undefined') document.body.classList.toggle('chat-open', chatOpen);
@@ -290,6 +291,7 @@
   }
 
   async function applyView(next, transactionId = '', accountId = '') {
+    if (next !== 'reviews') stopReviewRefresh();
     view = next;
     routeTransactionId = transactionId;
     routeAccountId = accountId;
@@ -494,7 +496,13 @@
     } catch (error) { reviewsError = error.message; }
     finally { reviewBusyId = ''; }
   }
-  async function loadReviews() { reviewsError = ''; try { reviewsData = (await api.reviews(reviewsStatus, reviewQuery)).map((row) => normalizeHomeReview({ ...row, account: itemName(accounts, row.accountId) || row.account || 'Account pending' })); } catch (error) { reviewsError = error.message; } }
+  async function loadReviews() { reviewsError = ''; try { reviewsData = (await api.reviews(reviewsStatus, reviewQuery)).map((row) => normalizeHomeReview({ ...row, account: itemName(accounts, row.accountId) || row.account || 'Account pending' })); } catch (error) { reviewsError = error.message; } finally { scheduleReviewRefresh(); } }
+  function stopReviewRefresh() { if (reviewRefreshTimer) clearTimeout(reviewRefreshTimer); reviewRefreshTimer = null; }
+  function scheduleReviewRefresh() {
+    stopReviewRefresh();
+    if (view !== 'reviews' || !reviewsData.some((row) => row.source === 'receipt' && ['queued', 'processing', 'retrying'].includes(row.status))) return;
+    reviewRefreshTimer = setTimeout(async () => { reviewRefreshTimer = null; await loadReviews(); }, 1500);
+  }
   function isImportedReview(row) { return ['plaid', 'legacy_import'].includes(row?.source); }
   function needsAttention(transactionId) { return homeAttentionTransactionIds.includes(transactionId); }
   function matchedReviewTransactionId(row) { return isImportedReview(row) && !['completed', 'needs_categorization'].includes(row.status) ? '' : row?.transactionId || row?.resolution?.transactionId || row?.candidates?.[0]?.id || ''; }

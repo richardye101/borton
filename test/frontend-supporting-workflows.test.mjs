@@ -52,6 +52,19 @@ test('makes repeated and destructive review actions clear and keyboard-safe', as
   assert.match(css, /\.cell-edit:focus-visible,\s*\.row-action:focus-visible\{[^}]*outline:/);
 });
 
+test('keeps refreshing staged receipts only while Reviews is open and preserves desktop focus', async () => {
+  const [app, css] = await Promise.all([
+    source('App.svelte'),
+    source('app.css'),
+  ]);
+
+  assert.match(app, /let reviewRefreshTimer = null/);
+  assert.match(app, /function scheduleReviewRefresh\(\)[\s\S]*?view !== 'reviews'[\s\S]*?setTimeout\(async \(\) => \{[\s\S]*?await loadReviews\(\)/);
+  assert.match(app, /if \(next !== 'reviews'\) stopReviewRefresh\(\)/);
+  assert.match(app, /if \(reviewRefreshTimer\) clearTimeout\(reviewRefreshTimer\)/);
+  assert.match(css, /\.cell-edit:hover\{[^}]*\}\.cell-edit:focus-visible,\s*\.row-action:focus-visible\{[^}]*outline:[\s\S]*\}\s*$/);
+});
+
 test('chat and receipt overlays compile with keyboard-safe controls', async () => {
   const [drawer, preview] = await Promise.all([
     source('components/ChatDrawer.svelte'),

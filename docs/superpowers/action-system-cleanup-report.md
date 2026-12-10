@@ -1,13 +1,13 @@
 # Action System Cleanup Report
 
 ## Status
-Implemented the approved action cleanup.
+Implemented the approved action cleanup and review follow-ups.
 
 ## Commit
-`fix: clarify application actions`
+`fix: clarify application actions`; `fix: refresh review action feedback`
 
 ## Tests
-- `node --test test/frontend-supporting-workflows.test.mjs test/frontend-api.test.mjs` — 56 passing
+- `node --test test/frontend-supporting-workflows.test.mjs test/frontend-api.test.mjs` — 57 passing
 - `npm run build` — passed
 - Inspected queued, processing, matched, and failed receipt fixtures.
 
