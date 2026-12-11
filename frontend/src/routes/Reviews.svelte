@@ -13,6 +13,7 @@
   export let status = 'open';
   export let query = '';
   export let busyId = '';
+  export let selectedId = '';
   export let accountName;
   export let pending;
   export let candidates;
@@ -60,6 +61,7 @@
       {candidates}
       {candidateLabel}
       {confirmLabel}
+      {selectedId}
       onPropose={onPropose}
       onConfirm={onConfirm}
       onComplete={onComplete}

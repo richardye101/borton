@@ -67,7 +67,7 @@
             {#if row.image.expiredAt}<p class="receipt-settlement">Image expired {uploadedAt(row.image.expiredAt)}. Extraction and settlement history remain available.</p>{/if}
             <div class="receipt-actions">
               {#if row.status === 'failed'}<button type="button" on:click={() => onRetry(row.id)}><RotateCcw aria-hidden="true" size={16} />Retry OCR</button>{/if}
-              {#if row.status !== 'completed'}<a href="/reviews"><ExternalLink aria-hidden="true" size={16} />Open in Reviews</a>{/if}
+              {#if row.status !== 'completed'}<a href={`/reviews?receipt=${encodeURIComponent(row.id)}`}><ExternalLink aria-hidden="true" size={16} />Open in Reviews</a>{/if}
             </div>
           </div>
         </li>

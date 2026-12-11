@@ -95,6 +95,7 @@
   let reviewsError = '';
   let reviewsStatus = 'open';
   let reviewQuery = '';
+  let reviewReceiptId = '';
   let reviewFilters = { date: '', merchant: '', account: '', source: '', amount: '' };
   let reviewSort = { key: 'date', direction: 'desc' };
   let reviewUploading = false;
@@ -302,6 +303,7 @@
     routeTransactionId = transactionId;
     routeAccountId = accountId;
     highlightedTransactionId = '';
+    reviewReceiptId = next === 'reviews' ? new URLSearchParams(window.location.search).get('receipt') || '' : '';
     if (!signedIn) return;
     if (next === 'home') await loadHome();
     if (next === 'ledger') {
@@ -1271,6 +1273,7 @@
               auditNotice={reviewAuditNotice}
               bind:status={reviewsStatus}
               bind:query={reviewQuery}
+              selectedId={reviewReceiptId}
               busyId={reviewBusyId}
               accountName={(row) => row.account || 'Account pending'}
               pending={reviewPending}

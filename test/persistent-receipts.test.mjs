@@ -77,14 +77,16 @@ test('serves receipt images only through the authenticated archive endpoint', as
 });
 
 test('adds the Receipt route, preview, retry, and review link in the receipt workspace', async () => {
-  const [app, router, routes, api, receiptPage] = await Promise.all([
+  const [app, router, routes, api, receiptPage, inbox] = await Promise.all([
     fs.promises.readFile(new URL('../frontend/src/App.svelte', import.meta.url), 'utf8'),
     fs.promises.readFile(new URL('../frontend/src/lib/router.js', import.meta.url), 'utf8'),
     fs.promises.readFile(new URL('../frontend/src/lib/routes.js', import.meta.url), 'utf8'),
     fs.promises.readFile(new URL('../frontend/src/lib/api-client.js', import.meta.url), 'utf8'),
     fs.promises.readFile(new URL('../frontend/src/routes/Receipts.svelte', import.meta.url), 'utf8'),
+    fs.promises.readFile(new URL('../frontend/src/routes/Inbox.svelte', import.meta.url), 'utf8'),
   ]);
   compile(app, { generate: 'client' });
+  compile(inbox, { generate: 'client' });
 
   assert.match(router, /'receipts'/);
   assert.match(routes, /\{ view: 'receipts', path: '\/receipts' \}/);
@@ -96,4 +98,9 @@ test('adds the Receipt route, preview, retry, and review link in the receipt wor
   assert.match(receiptPage, /@media\(max-width:360px\)\{\.receipt-list>li\{grid-template-columns:5rem minmax\(0,1fr\);gap:\.65rem\}\}/);
   assert.match(receiptPage, /@media\(max-width:360px\)\{\.receipt-details dd\{font-size:\.85rem\}\}/);
   assert.match(receiptPage, /Receipt image for/);
+  assert.match(receiptPage, /\/reviews\?receipt=\$\{encodeURIComponent\(row\.id\)\}/);
+  assert.match(app, /reviewReceiptId = next === 'reviews' \? new URLSearchParams\(window\.location\.search\)\.get\('receipt'\) \|\| '' : ''/);
+  assert.match(app, /selectedId=\{reviewReceiptId\}/);
+  assert.match(inbox, /export let selectedId = ''/);
+  assert.match(inbox, /void openLinkedReview\(\)/);
 });

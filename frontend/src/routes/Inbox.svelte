@@ -22,14 +22,16 @@
   export let onIgnore;
   export let onLoadMore;
 
-  let selectedId = '';
+  export let selectedId = '';
   let mobilePanelOpen = false;
   let reviewQueue;
   let reviewPanel;
 
   $: if (rows.length && !rows.some((row) => row.id === selectedId)) selectedId = rows[0].id;
   $: selected = rows.find((row) => row.id === selectedId) || null;
+  $: if (selectedId && selectedId !== linkedSelection && rows.some((row) => row.id === selectedId)) { linkedSelection = selectedId; void openLinkedReview(); }
 
+  let linkedSelection = '';
   function reducedMotion() {
     return typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   }
@@ -52,6 +54,17 @@
 
   function mobileLayout() {
     return typeof window !== 'undefined' && window.matchMedia('(max-width: 48rem)').matches;
+  }
+
+  async function openLinkedReview() {
+    await tick();
+    if (mobileLayout()) {
+      mobilePanelOpen = true;
+      await tick();
+      reviewPanel?.focusBack();
+    } else {
+      reviewQueue?.focusSelected();
+    }
   }
 
   async function openMobilePanel() {
