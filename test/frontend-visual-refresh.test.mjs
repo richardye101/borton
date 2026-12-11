@@ -58,9 +58,8 @@ test('places receipt capture apart from Review controls and makes it a full-widt
   const reviews = await source('routes/Reviews.svelte');
 
   assert.match(reviews, /<div class="reviews-heading">[\s\S]*?<div class="reviews-heading-actions">[\s\S]*?class="receipt-upload"/);
-  assert.match(reviews, /<path d="M5 7h3l1-2h6l1 2h3a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2Z"\/>/);
-  assert.doesNotMatch(reviews, /<circle/);
-  assert.match(reviews, /\.receipt-upload svg \{ inline-size: 1\.25rem; block-size: 1\.25rem;[^}]*stroke-width: 1\.5; \}/);
+  assert.match(reviews, /<Camera aria-hidden="true" size=\{20\} strokeWidth=\{2\.5\}/);
+  assert.doesNotMatch(reviews, /<path d="M5 7/);
   assert.match(reviews, /@media \(max-width: 48rem\) \{[^}]*\.reviews-heading \{[^}]*grid-template-columns: 1fr;/);
   assert.match(reviews, /\.receipt-upload \{ inline-size: 100%; justify-content: center; \}/);
 });

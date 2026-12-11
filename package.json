@@ -11,7 +11,8 @@
     "build": "vite build"
   },
   "dependencies": {
-    "@actual-app/api": "26.8.1"
+    "@actual-app/api": "26.8.1",
+    "@lucide/svelte": "^1.89.0"
   },
   "devDependencies": {
     "@sveltejs/vite-plugin-svelte": "5.1.1",

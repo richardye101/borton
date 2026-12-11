@@ -1,4 +1,5 @@
 <script>
+  import { Camera } from '@lucide/svelte';
   import Inbox from './Inbox.svelte';
 
   export let rows = [];
@@ -34,7 +35,7 @@
 </script>
 
 <section class="reviews-page">
-  <div class="reviews-heading"><div><h1>Reviews</h1><p>Confirm each change before it reaches Actual.</p></div><div class="reviews-heading-actions"><label class="receipt-upload"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h3l1-2h6l1 2h3a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2Z"/></svg><span>{uploading ? 'Queueing…' : 'Scan Receipts'}</span><input type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif" multiple capture="environment" disabled={uploading} on:change={onUpload}></label></div></div>
+  <div class="reviews-heading"><div><h1>Reviews</h1><p>Confirm each change before it reaches Actual.</p></div><div class="reviews-heading-actions"><label class="receipt-upload"><Camera aria-hidden="true" size={20} strokeWidth={2.5} /><span>{uploading ? 'Queueing…' : 'Scan Receipts'}</span><input type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif" multiple capture="environment" disabled={uploading} on:change={onUpload}></label></div></div>
   <div class="reviews-tools">
     <select bind:value={status} on:change={onStatusChange} aria-label="Review status"><option value="open">Open</option><option value="completed">Completed</option><option value="all">All</option></select>
     {#if status === 'completed'}<button class="secondary" on:click={onAudit} disabled={auditing}>{auditing ? 'Checking…' : 'Review Past Imports'}</button>{/if}
@@ -84,7 +85,6 @@
   .reviews-tools, .review-search { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; margin-block-end: .75rem; }
   .reviews-tools select { inline-size: auto; min-inline-size: 8rem; }
   .receipt-upload { display: inline-flex; align-items: center; gap: .5rem; min-block-size: 2.5rem; padding: .5rem .75rem; border-radius: .55rem; background: var(--color-accent); color: #fff; cursor: pointer; font-size: .9rem; font-weight: 650; }
-  .receipt-upload svg { inline-size: 1.25rem; block-size: 1.25rem; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.5; }
   .receipt-upload input { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip: rect(0 0 0 0); }
   .review-search input { flex: 1 1 18rem; }
   .receipt-status, .audit-notice { display: block; margin-block: .75rem; font-size: .875rem; }
