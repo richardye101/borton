@@ -1,4 +1,4 @@
-export const routeViews = new Set(['home', 'ledger', 'summary', 'categories', 'shared', 'accounts', 'connections', 'reviews', 'add', 'check', 'transaction']);
+export const routeViews = new Set(['home', 'ledger', 'summary', 'categories', 'shared', 'accounts', 'connections', 'receipts', 'reviews', 'add', 'check', 'transaction']);
 
 export function isUnmodifiedPrimaryClick(event) {
   return event.button === 0 && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey;

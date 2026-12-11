@@ -43,7 +43,7 @@ const allowed = (remote, rule) => {
   });
 };
 const safeStaticPath = (pathname) => {
-  if (pathname === '/' || /^\/(?:home|ledger|summary|categories|shared|accounts|connections|reviews|add|check)$/.test(pathname) || /^\/(?:home\/transactions|transactions|accounts)\/[^/]+$/.test(pathname)) return 'index.html';
+  if (pathname === '/' || /^\/(?:home|ledger|summary|categories|shared|accounts|connections|receipts|reviews|add|check)$/.test(pathname) || /^\/(?:home\/transactions|transactions|accounts)\/[^/]+$/.test(pathname)) return 'index.html';
   return pathname.startsWith('/') && !pathname.includes('..') ? pathname.slice(1) : null;
 };
 
@@ -73,6 +73,7 @@ export function createWebServer({ auth, app = {}, staticDir, allowedRemote = [],
     'POST /api/plaid/link-token': 'plaidLinkToken',
     'POST /api/plaid/link-complete': 'plaidComplete',
     'GET /api/reviews': 'reviews',
+    'GET /api/receipts': 'receipts',
     'POST /api/reviews/audit-history': 'auditReviewHistory',
     'POST /api/reviews/reset-imported-tuition': 'resetImportedTuitionCategory',
     'POST /api/reviews/later': 'stageReviewLater',
@@ -117,17 +118,28 @@ export function createWebServer({ auth, app = {}, staticDir, allowedRemote = [],
       const session = auth.verifySession(req.headers.cookie);
       if (!session) return json(res, 401, { error: 'Sign in required.' });
       try {
+        const receiptImage = url.pathname.match(/^\/api\/receipts\/([^/]+)\/image$/);
+        if (receiptImage) {
+          if (req.method !== 'GET') return json(res, 405, { error: 'Method not allowed.' });
+          if (typeof app.receiptImage !== 'function') return json(res, 404, { error: 'Not found.' });
+          const image = await app.receiptImage({ id: decodeURIComponent(receiptImage[1]) }, session);
+          const mime = ['image/jpeg', 'image/png', 'image/webp', 'image/heic', 'image/heif'].includes(image?.mime) ? image.mime : 'application/octet-stream';
+          res.writeHead(200, { 'Content-Type': mime, 'Cache-Control': 'no-store', 'Content-Disposition': 'inline', 'Referrer-Policy': 'no-referrer', 'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY' });
+          return res.end(image.buffer);
+        }
         const payload = req.method === 'POST' && url.pathname === '/api/extract' ? await readMultipartFile(req, maxUploadBytes, 'Receipt image') : req.method === 'POST' && url.pathname === '/api/transcribe' ? await readMultipartFile(req, 5 * 1024 * 1024, 'Audio recording') : req.method === 'POST' && url.pathname === '/api/reviews/receipts' ? { files: [await readMultipartFile(req, maxUploadBytes, 'Receipt image')] } : req.method === 'POST' ? await readJson(req) : Object.fromEntries(url.searchParams);
         if (req.method === 'POST' && req.headers.origin && new URL(req.headers.origin).host !== req.headers.host) return json(res, 403, { error: 'Cross-origin request rejected.' });
         if (req.method === 'POST' && !auth.verifyCsrf(auth.issueCsrf(session), req.headers['x-csrf-token'])) return json(res, 403, { error: 'Invalid CSRF token.' });
         const dynamic = url.pathname.match(/^\/api\/plaid\/connections\/([^/]+)\/(mapping|sync|reconnect-token|disconnect)$/);
         const reviewDynamic = url.pathname.match(/^\/api\/reviews\/([^/]+)\/(resolve|propose|confirm)$/);
+        const receiptDynamic = url.pathname.match(/^\/api\/receipts\/([^/]+)\/retry$/);
         const aiJob = url.pathname.match(/^\/api\/ai\/jobs\/([^/]+)$/);
         const dynamicHandlers = { mapping: 'plaidMapping', sync: 'plaidSync', 'reconnect-token': 'plaidReconnectToken', disconnect: 'plaidDisconnect' };
         const reviewHandlers = { resolve: 'resolveReview', propose: 'proposeReview', confirm: 'confirmReview' };
-        if ((dynamic || reviewDynamic || aiJob) && req.method !== 'POST' && !aiJob) return json(res, 405, { error: 'Method not allowed.' });
-        const handler = dispatch[`${req.method} ${url.pathname}`] || (dynamic ? dynamicHandlers[dynamic[2]] : reviewDynamic ? reviewHandlers[reviewDynamic[2]] : aiJob ? 'aiJob' : undefined);
+        if ((dynamic || reviewDynamic || receiptDynamic || aiJob) && req.method !== 'POST' && !aiJob) return json(res, 405, { error: 'Method not allowed.' });
+        const handler = dispatch[`${req.method} ${url.pathname}`] || (dynamic ? dynamicHandlers[dynamic[2]] : reviewDynamic ? reviewHandlers[reviewDynamic[2]] : receiptDynamic ? 'retryReceipt' : aiJob ? 'aiJob' : undefined);
         if (dynamic) payload.id = decodeURIComponent(dynamic[1]);
+        if (receiptDynamic) payload.id = decodeURIComponent(receiptDynamic[1]);
         if (reviewDynamic) payload.id = decodeURIComponent(reviewDynamic[1]);
         if (aiJob) payload.id = decodeURIComponent(aiJob[1]);
         if (!handler || typeof app[handler] !== 'function') return json(res, 404, { error: 'Not found.' });

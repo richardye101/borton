@@ -17,6 +17,8 @@ export function createApiClient(request, csrf) {
     categoryPlan: (month) => request(`/api/category-plan?month=${encodeURIComponent(month)}`, options()),
     connections: () => request('/api/plaid/connections', options()),
     reviews: (status, query = null) => request(`/api/reviews?status=${encodeURIComponent(status)}${query === null ? '' : `&query=${encodeURIComponent(query)}`}`, options()),
+    receipts: () => request('/api/receipts', options()),
+    retryReceipt: (id) => request(`/api/receipts/${encodeURIComponent(id)}/retry`, { ...options(), method: 'POST', body: {} }),
     summary: (period, force = false) => request(`/api/summary?period=${period}${force ? '&force=true' : ''}`, options()),
   };
 }

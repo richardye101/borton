@@ -8,15 +8,15 @@ export const routeDefinitions = Object.freeze([
   { view: 'categories', path: '/categories' },
   { view: 'accounts', path: '/accounts' },
   { view: 'transaction', path: '/transactions/:id' },
+  { view: 'receipts', path: '/receipts' },
   { view: 'reviews', path: '/reviews' },
-  { view: 'connections', path: '/connections' },
   { view: 'shared', path: '/shared' },
   { view: 'add', path: '/add' },
   { view: 'check', path: '/check' },
 ]);
 
 export function routeTitle(view) {
-  return ({ home: 'Home', ledger: 'Ledger', summary: 'Summary', categories: 'Category Plan', accounts: 'Accounts', transaction: 'Transaction', reviews: 'Reviews', connections: 'Connections', shared: 'Shared', add: 'Add Expense', check: 'Check an Expense' })[view] || 'Home';
+  return ({ home: 'Home', ledger: 'Ledger', summary: 'Summary', categories: 'Category Plan', accounts: 'Accounts', transaction: 'Transaction', receipts: 'Receipts', reviews: 'Reviews', connections: 'Connections', shared: 'Shared', add: 'Add Expense', check: 'Check an Expense' })[view] || 'Home';
 }
 
 export function createRouteState(browser, onRoute, onComplete = null) {

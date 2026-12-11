@@ -4,6 +4,19 @@ import crypto from 'node:crypto';
 export function createReviewService({ actual, inbox, receiptQueue, categorySuggestions, cardmap = {}, suggestReview } = {}) {
   if (!actual || !inbox) throw new Error('actual and inbox are required.');
   const find = (id) => inbox.list({ status: 'all' }).find((row) => row.id === id);
+  const receiptSummary = (row) => ({
+    id: row.id,
+    status: row.status,
+    stage: row.status === 'completed' ? 'settled' : row.imageExpiredAt ? 'image_expired' : row.localOcr?.stage || row.status,
+    uploadedAt: row.createdAt,
+    updatedAt: row.updatedAt,
+    ...(row.localOcr ? { processing: { elapsedMs: row.localOcr.elapsedMs, startedAt: row.localOcr.startedAt, completedAt: row.localOcr.completedAt } } : {}),
+    extraction: { merchant: row.merchant || '', date: row.date || '', amountCents: Number.isSafeInteger(row.amountCents) ? Math.abs(row.amountCents) : undefined, cardLast4: row.card_last4 || '', account: row.account || '' },
+    match: { candidates: (row.candidates || []).map(({ id, merchant, date, amountCents, confidence, evidence }) => ({ id, merchant, date, amountCents, confidence, evidence })) },
+    ...(row.lastError ? { lastError: row.lastError } : {}),
+    ...(row.resolution ? { resolution: { action: row.resolution.action || '', transactionId: row.resolution.transactionId || '', status: row.resolution.status || row.operation?.result?.status || 'complete' } } : {}),
+    image: { available: Boolean(row.imagePath), ...(row.imageExpiresAt && !row.imageExpiredAt ? { expiresAt: row.imageExpiresAt } : {}), ...(row.imageExpiredAt ? { expiredAt: row.imageExpiredAt } : {}) },
+  });
   return {
     list: (query) => inbox.list(query),
     async propose({ id, instruction } = {}) {
@@ -161,6 +174,19 @@ export function createReviewService({ actual, inbox, receiptQueue, categorySugge
     resolveCategorization({ transactionId } = {}) {
       if (!transactionId) throw new Error('Transaction id is required.');
       return inbox.resolveCategorization(transactionId);
+    },
+    receipts: () => inbox.list({ status: 'all' }).filter((row) => row.source === 'receipt').map(receiptSummary),
+    receiptImage({ id } = {}) {
+      const row = find(id);
+      if (!row || row.source !== 'receipt') throw new Error('Receipt not found.');
+      const { buffer, mime } = inbox.readReceipt(id);
+      return { buffer, mime };
+    },
+    retryReceipt({ id } = {}) {
+      const row = find(id);
+      if (!row || row.source !== 'receipt' || row.status !== 'failed') throw new Error('Choose a failed receipt to retry.');
+      if (!receiptQueue) throw new Error('Receipt retries are unavailable.');
+      return receiptQueue.retry(id);
     },
     stageReceipts(files = []) {
       if (!receiptQueue) throw new Error('Receipt uploads are unavailable.');

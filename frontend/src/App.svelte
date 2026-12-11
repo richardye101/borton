@@ -17,6 +17,7 @@
   import Shared from './routes/Shared.svelte';
   import Home from './routes/Home.svelte';
   import Reviews from './routes/Reviews.svelte';
+  import Receipts from './routes/Receipts.svelte';
   import Connections from './routes/Connections.svelte';
   import Add from './routes/Add.svelte';
   import Check from './routes/Check.svelte';
@@ -98,6 +99,9 @@
   let reviewSort = { key: 'date', direction: 'desc' };
   let reviewUploading = false;
   let reviewRefreshTimer = null;
+  let receiptsData = [];
+  let receiptsError = '';
+  let receiptRefreshTimer = null;
   let reviewBusyId = '';
   let reviewAuditing = false;
   let reviewAuditNotice = '';
@@ -205,6 +209,7 @@
       document.body.classList.remove('chat-open');
       if (receiptRetryTimer) clearTimeout(receiptRetryTimer);
       stopReviewRefresh();
+      stopReceiptRefresh();
       clearTimeout(searchTimer);
     };
   });
@@ -292,6 +297,7 @@
 
   async function applyView(next, transactionId = '', accountId = '') {
     if (next !== 'reviews') stopReviewRefresh();
+    if (next !== 'receipts') stopReceiptRefresh();
     view = next;
     routeTransactionId = transactionId;
     routeAccountId = accountId;
@@ -310,7 +316,9 @@
     if (next === 'accounts') { if (accountId) await loadAccountDetail(accountId); else await loadAccounts(); }
     if (next === 'connections') await loadPlaid();
     if (next === 'reviews') await loadReviews();
+    if (next === 'receipts') await loadReceipts();
   }
+
 
   async function loadHome() {
     homeError = '';
@@ -502,6 +510,17 @@
     stopReviewRefresh();
     if (view !== 'reviews' || !reviewsData.some((row) => row.source === 'receipt' && ['queued', 'processing', 'retrying'].includes(row.status))) return;
     reviewRefreshTimer = setTimeout(async () => { reviewRefreshTimer = null; await loadReviews(); }, 1500);
+  }
+  async function loadReceipts() { receiptsError = ''; try { receiptsData = await api.receipts(); } catch (error) { receiptsError = error.message || 'Unable to load receipts.'; } finally { scheduleReceiptRefresh(); } }
+  function stopReceiptRefresh() { if (receiptRefreshTimer) clearTimeout(receiptRefreshTimer); receiptRefreshTimer = null; }
+  function scheduleReceiptRefresh() {
+    stopReceiptRefresh();
+    if (view !== 'receipts' || !receiptsData.some((row) => ['queued', 'processing', 'retrying'].includes(row.status))) return;
+    receiptRefreshTimer = setTimeout(async () => { receiptRefreshTimer = null; await loadReceipts(); }, 1500);
+  }
+  async function retryReceipt(id) {
+    try { await api.retryReceipt(id); await loadReceipts(); }
+    catch (error) { receiptsError = error.message || 'Unable to retry this receipt.'; }
   }
   function isImportedReview(row) { return ['plaid', 'legacy_import'].includes(row?.source); }
   function needsAttention(transactionId) { return homeAttentionTransactionIds.includes(transactionId); }
@@ -1061,13 +1080,14 @@
   </main>
 {:else}
   <main class="app-shell" id="route-content" tabindex="-1" aria-label={routeTitle(view)}>
-    <aside class="workspace-nav"><h1>Borton</h1><small>Synced {new Date(boot.syncedAt).toLocaleTimeString()}</small><nav aria-label="Main navigation"><span class="nav-heading">View</span><a href={pathForRoute('home')} class:active={view === 'home'} aria-current={view === 'home' ? 'page' : undefined} on:click={(event) => navigate(event, 'home')}>Home</a><a href={pathForRoute('ledger')} class:active={view === 'ledger'} aria-current={view === 'ledger' ? 'page' : undefined} on:click={(event) => navigate(event, 'ledger')}>Ledger</a><a href={pathForRoute('summary')} class:active={view === 'summary'} aria-current={view === 'summary' ? 'page' : undefined} on:click={(event) => navigate(event, 'summary')}>Summary</a><a href={pathForRoute('categories')} class:active={view === 'categories'} aria-current={view === 'categories' ? 'page' : undefined} on:click={(event) => navigate(event, 'categories')}>Category plan</a><a href={pathForRoute('accounts')} class:active={view === 'accounts'} aria-current={view === 'accounts' ? 'page' : undefined} on:click={(event) => navigate(event, 'accounts')}>Accounts</a><a href={pathForRoute('shared')} class:active={view === 'shared'} aria-current={view === 'shared' ? 'page' : undefined} on:click={(event) => navigate(event, 'shared')}>Shared</a><a href={pathForRoute('reviews')} class:active={view === 'reviews'} aria-current={view === 'reviews' ? 'page' : undefined} on:click={(event) => navigate(event, 'reviews')}>Reviews</a><a href={pathForRoute('connections')} class:active={view === 'connections'} aria-current={view === 'connections' ? 'page' : undefined} on:click={(event) => navigate(event, 'connections')}>Connections</a><span class="nav-heading">Actions</span><button class="nav-action" class:active={view === 'add'} on:click={addExpenseInChat}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span>Add Expense in Chat</span></button><button class="nav-action" class:active={view === 'check'} on:click={() => show('check')}><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6"/><path d="m16 16 4 4"/></svg><span>Check an expense</span></button></nav><footer class="sidebar-account"><span class="sidebar-avatar" aria-hidden="true">R</span><div><strong>Richard</strong><small>Signed In · v{appVersion}</small></div><button class="sidebar-logout" on:click={logout}>Log Out</button></footer></aside>
+    <aside class="workspace-nav"><h1>Borton</h1><small>Synced {new Date(boot.syncedAt).toLocaleTimeString()}</small><nav aria-label="Main navigation"><span class="nav-heading">View</span><a href={pathForRoute('home')} class:active={view === 'home'} aria-current={view === 'home' ? 'page' : undefined} on:click={(event) => navigate(event, 'home')}>Home</a><a href={pathForRoute('ledger')} class:active={view === 'ledger'} aria-current={view === 'ledger' ? 'page' : undefined} on:click={(event) => navigate(event, 'ledger')}>Ledger</a><a href={pathForRoute('summary')} class:active={view === 'summary'} aria-current={view === 'summary' ? 'page' : undefined} on:click={(event) => navigate(event, 'summary')}>Summary</a><a href={pathForRoute('categories')} class:active={view === 'categories'} aria-current={view === 'categories' ? 'page' : undefined} on:click={(event) => navigate(event, 'categories')}>Category plan</a><a href={pathForRoute('accounts')} class:active={view === 'accounts'} aria-current={view === 'accounts' ? 'page' : undefined} on:click={(event) => navigate(event, 'accounts')}>Accounts</a><a href={pathForRoute('shared')} class:active={view === 'shared'} aria-current={view === 'shared' ? 'page' : undefined} on:click={(event) => navigate(event, 'shared')}>Shared</a><a href={pathForRoute('receipts')} class:active={view === 'receipts'} aria-current={view === 'receipts' ? 'page' : undefined} on:click={(event) => navigate(event, 'receipts')}>Receipts</a><a href={pathForRoute('reviews')} class:active={view === 'reviews'} aria-current={view === 'reviews' ? 'page' : undefined} on:click={(event) => navigate(event, 'reviews')}>Reviews</a><a href={pathForRoute('connections')} class:active={view === 'connections'} aria-current={view === 'connections' ? 'page' : undefined} on:click={(event) => navigate(event, 'connections')}>Connections</a><span class="nav-heading">Actions</span><button class="nav-action" class:active={view === 'add'} on:click={addExpenseInChat}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span>Add Expense in Chat</span></button><button class="nav-action" class:active={view === 'check'} on:click={() => show('check')}><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6"/><path d="m16 16 4 4"/></svg><span>Check an expense</span></button></nav><footer class="sidebar-account"><span class="sidebar-avatar" aria-hidden="true">R</span><div><strong>Richard</strong><small>Signed In · v{appVersion}</small></div><button class="sidebar-logout" on:click={logout}>Log Out</button></footer></aside>
     <section class="main">
       <header>
         <nav class="mobile-nav" aria-label="Main navigation">
           <a href={pathForRoute('home')} class:active={view === 'home'} aria-current={view === 'home' ? 'page' : undefined} on:click={(event) => navigate(event, 'home')}>Home</a>
           <a href={pathForRoute('ledger')} class:active={view === 'ledger'} aria-current={view === 'ledger' ? 'page' : undefined} on:click={(event) => navigate(event, 'ledger')}>Ledger</a>
           <a href={pathForRoute('reviews')} class:active={view === 'reviews'} aria-current={view === 'reviews' ? 'page' : undefined} on:click={(event) => navigate(event, 'reviews')}>Reviews</a>
+          <a href={pathForRoute('receipts')} class:active={view === 'receipts'} aria-current={view === 'receipts' ? 'page' : undefined} on:click={(event) => navigate(event, 'receipts')}>Receipts</a>
           <details class="mobile-more" class:active={['summary', 'categories', 'accounts', 'shared', 'connections', 'check'].includes(view)}>
             <summary>More</summary>
             <div class="mobile-more-links">
@@ -1237,6 +1257,8 @@
           onCancelSplit={cancelSplit}
           {splitSummary}
         />
+          {:else if view === 'receipts'}
+            <Receipts rows={receiptsData} error={receiptsError} {money} onRefresh={loadReceipts} onRetry={retryReceipt} />
           {:else if view === 'reviews'}
             <Reviews
               rows={displayedReviews}
