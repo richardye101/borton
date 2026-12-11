@@ -100,6 +100,7 @@ test('adds the Receipt route, preview, retry, and review link in the receipt wor
   assert.match(receiptPage, /Receipt image for/);
   assert.match(receiptPage, /\/reviews\?receipt=\$\{encodeURIComponent\(row\.id\)\}/);
   assert.match(app, /reviewReceiptId = next === 'reviews' \? new URLSearchParams\(window\.location\.search\)\.get\('receipt'\) \|\| '' : ''/);
+  assert.match(app, /if \(next === 'reviews' && reviewReceiptId\) reviewsStatus = 'open';/);
   assert.match(app, /selectedId=\{reviewReceiptId\}/);
   assert.match(inbox, /export let selectedId = ''/);
   assert.match(inbox, /void openLinkedReview\(\)/);

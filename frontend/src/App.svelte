@@ -304,6 +304,7 @@
     routeAccountId = accountId;
     highlightedTransactionId = '';
     reviewReceiptId = next === 'reviews' ? new URLSearchParams(window.location.search).get('receipt') || '' : '';
+    if (next === 'reviews' && reviewReceiptId) reviewsStatus = 'open';
     if (!signedIn) return;
     if (next === 'home') await loadHome();
     if (next === 'ledger') {
