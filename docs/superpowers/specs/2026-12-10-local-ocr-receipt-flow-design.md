@@ -19,6 +19,10 @@ Borton authenticates with a shared bearer token stored only in Emmy and Borton e
 `POST /extract` accepts one JPEG, PNG, WebP, HEIC, or HEIF image up to Borton’s existing upload limit. It returns the existing normalized multi-receipt array. Merchant, date, total, currency, and card suffix stay optional exactly as in Borton’s current extractor; Borton validates and applies its configured-currency rules unchanged.
 
 The service returns 400 for unsupported input, 401 for invalid token, 422 for a parse that fails schema validation, and 503 for transient OCR/Qwen failure. Borton attempts Emmy once per queued job, then falls back to Gemini for 503, timeout, malformed response, or network failure. It does not fall back for 400/401/422. Telegram sends its in-memory image directly; neither Emmy nor Telegram adds image persistence.
+
+## Progress
+
+Emmy runs extraction as a private asynchronous job. Borton creates one job per image and polls safe status: queued, OCR, text structuring, validation, ready, or failed. Each terminal result includes elapsed milliseconds. Borton stores only job ID, stage, timing, and schema result; it displays the current stage and elapsed processing time in the review queue and active panel. Emmy still keeps no image bytes after the active request.
 4. Returns structured result or a retryable failure.
 
 Borton sends receipt extraction to Emmy first. On network/OCR/parse failure, it uses Gemini unchanged. No local result writes to Actual without the existing review confirmation.
