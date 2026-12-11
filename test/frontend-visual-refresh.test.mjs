@@ -69,6 +69,7 @@ test('uses a selected bar-stack outline and flat monthly detail list', async () 
   const [home, css] = await Promise.all([source('routes/Home.svelte'), source('app.css')]);
 
   assert.match(home, /<strong>\{money\(row\.amountCents\)\}<\/strong>\s*<span class="bar stack"/);
+  assert.match(css, /\.home-month-chart \.bars button\{grid-template-rows:auto minmax\(0,1fr\) auto\}/);
   assert.match(home, /<small>\{monthLabel\(row\.name\)\}<\/small>/);
   assert.match(css, /\.home-month-chart \.bars button\[aria-pressed="true"\] \.stack\{outline:2px solid var\(--borton-moss\);outline-offset:3px\}/);
   assert.doesNotMatch(css, /\.home-month-chart \.bars button\[aria-pressed="true"\]\{[^}]*background/);

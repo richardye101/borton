@@ -224,5 +224,6 @@ dialog.chat:not([open]),dialog.receipt-preview-modal:not([open]),dialog.review-l
   .mobile-more-links a.active{background:#176b4d;color:#fff}
 }
 @media(max-width:760px){.home-month-chart .bars{overflow-x:auto;min-width:0;padding-inline:.25rem}.home-month-chart .bars button{flex:0 0 3.5rem}.month-breakdown{display:block}}
+.home-month-chart .bars button{grid-template-rows:auto minmax(0,1fr) auto}
 
 .cell-edit:hover{background:#e7f1eb;color:#176b4d}.cell-edit:focus-visible,.row-action:focus-visible{outline:2px solid var(--color-accent);outline-offset:2px}.row-action:hover{background:#d9e9df}.table-icon svg,.row-action svg{fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
