@@ -40,7 +40,7 @@ test('makes repeated and destructive review actions clear and keyboard-safe', as
     source('app.css'),
   ]);
 
-  assert.match(reviews, /<div class="reviews-heading"><div><h1>Reviews<\/h1><p>[^<]*<\/p><\/div><label class="receipt-upload"><svg[^>]*aria-hidden="true"/);
+  assert.match(reviews, /<div class="reviews-heading"><div><h1>Reviews<\/h1><p>[^<]*<\/p><\/div><div class="reviews-heading-actions"><label class="receipt-upload"><svg[^>]*aria-hidden="true"/);
   assert.match(reviews, /type="file"[^>]*multiple[^>]*capture="environment"/);
   assert.match(reviews, /<div class="reviews-tools">[\s\S]*?<select bind:value={status}/);
   assert.match(reviews, /class="receipt-status" aria-live="polite"/);
