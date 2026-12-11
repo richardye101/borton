@@ -203,8 +203,9 @@ dialog.chat:not([open]),dialog.receipt-preview-modal:not([open]),dialog.review-l
 .chat-photo span{font-size:.78rem}
 @media(prefers-reduced-motion:no-preference){.chat{animation:chat-slide-in .2s ease-out}}
 
-.home-month-chart .bars button[aria-pressed="true"]{color:var(--borton-moss);background:var(--borton-mint)}
-.month-breakdown{margin-top:1rem;padding:.9rem 0 0;border-top:1px solid var(--borton-line);background:transparent}
+.home-month-chart .bars button[aria-pressed="true"]{color:var(--borton-moss)}
+.home-month-chart .bars button[aria-pressed="true"] .stack{outline:2px solid var(--borton-moss);outline-offset:3px}
+.month-breakdown{margin-top:1rem;padding:.9rem 0 0;border-top:1px solid var(--borton-line);background:transparent;border-inline:0;border-radius:0}
 .month-breakdown>div{padding-bottom:.65rem}
 .month-breakdown h4{margin:0;font-size:.9rem;letter-spacing:-.01em}
 .month-breakdown button{min-height:2.5rem;padding:.45rem .65rem;font-size:.82rem}
@@ -222,5 +223,6 @@ dialog.chat:not([open]),dialog.receipt-preview-modal:not([open]),dialog.review-l
   .mobile-more-links a,.mobile-more-links button{display:grid;min-height:2.75rem;padding:.35rem .45rem;place-items:center;border-radius:8px;background:#e4ebe6;color:#19231f;font-size:.8rem;line-height:1.15;text-align:center;text-decoration:none}
   .mobile-more-links a.active{background:#176b4d;color:#fff}
 }
+@media(max-width:760px){.home-month-chart .bars{overflow-x:auto;min-width:0;padding-inline:.25rem}.home-month-chart .bars button{flex:0 0 3.5rem}.month-breakdown{display:block}}
 
 .cell-edit:hover{background:#e7f1eb;color:#176b4d}.cell-edit:focus-visible,.row-action:focus-visible{outline:2px solid var(--color-accent);outline-offset:2px}.row-action:hover{background:#d9e9df}.table-icon svg,.row-action svg{fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}

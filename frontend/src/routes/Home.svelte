@@ -47,6 +47,7 @@
         <div class="bars">
           {#each monthChart as row}
             <button type="button" aria-pressed={selectedMonthData === row} aria-label={`${monthLongLabel(row.name)}: ${money(row.amountCents)}`} on:click={() => selectedMonth = row.name}>
+              <strong>{money(row.amountCents)}</strong>
               <span class="bar stack" style={`height:${monthHeight(row.amountCents)}%`}>
                 {#each row.categories as category}
                   <i aria-label={`${category.name}: ${money(category.amountCents)}`} style={`background:${categoryColor(category)};flex:${category.amountCents}`}></i>

@@ -54,6 +54,28 @@ test('reviews keep the selected panel readable on a phone', async () => {
   assert.match(inbox, /@media \(max-width: 48rem\).*?\.review-inbox-detail \{ display: none; \}.*?\.review-inbox\.mobile-panel-open \.review-inbox-detail \{ display: block; \}/);
 });
 
+test('places receipt capture apart from Review controls and makes it a full-width mobile action', async () => {
+  const reviews = await source('routes/Reviews.svelte');
+
+  assert.match(reviews, /<div class="reviews-heading">[\s\S]*?<div class="reviews-heading-actions">[\s\S]*?class="receipt-upload"/);
+  assert.match(reviews, /<path d="M5 7h3l1-2h6l1 2h3a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2Z"\/>/);
+  assert.doesNotMatch(reviews, /<circle/);
+  assert.match(reviews, /\.receipt-upload svg \{ inline-size: 1\.25rem; block-size: 1\.25rem;[^}]*stroke-width: 1\.5; \}/);
+  assert.match(reviews, /@media \(max-width: 48rem\) \{[^}]*\.reviews-heading \{[^}]*grid-template-columns: 1fr;/);
+  assert.match(reviews, /\.receipt-upload \{ inline-size: 100%; justify-content: center; \}/);
+});
+
+test('uses a selected bar-stack outline and flat monthly detail list', async () => {
+  const [home, css] = await Promise.all([source('routes/Home.svelte'), source('app.css')]);
+
+  assert.match(home, /<strong>\{money\(row\.amountCents\)\}<\/strong>\s*<span class="bar stack"/);
+  assert.match(home, /<small>\{monthLabel\(row\.name\)\}<\/small>/);
+  assert.match(css, /\.home-month-chart \.bars button\[aria-pressed="true"\] \.stack\{outline:2px solid var\(--borton-moss\);outline-offset:3px\}/);
+  assert.doesNotMatch(css, /\.home-month-chart \.bars button\[aria-pressed="true"\]\{[^}]*background/);
+  assert.match(css, /\.month-breakdown\{margin-top:1rem;padding:.9rem 0 0;border-top:1px solid var\(--borton-line\);background:transparent;border-inline:0;border-radius:0\}/);
+  assert.match(css, /@media\(max-width:760px\)\{[^}]*\.home-month-chart \.bars\{overflow-x:auto/);
+});
+
 test('uses labelled native amount and refresh controls that wrap in the Ledger toolbar', async () => {
   const [ledger, css] = await Promise.all([
     source('routes/Ledger.svelte'),
