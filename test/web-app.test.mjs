@@ -83,7 +83,7 @@ test('exposes staged reviews and receipt uploads without bypassing the review qu
   const calls = [];
   const plaid = { history: async () => ({ scanned: 2, rows: [{ importedId: 'one' }, { importedId: 'two' }] }) };
   const reviews = {
-    list: (query) => [{ id: 'plaid:one', query }],
+    suggestions: (query) => [{ id: 'plaid:one', query }],
     resolve: async (payload) => { calls.push(['resolve', payload]); return { id: payload.id, status: 'completed' }; },
     stageReceipts: (files) => { calls.push(['receipts', files]); return [{ id: 'receipt:one' }]; },
     auditHistoricalImports: async (rows) => { calls.push(['audit', rows]); return { matched: 1, staged: 1, existing: 0 }; },
