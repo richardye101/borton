@@ -1,7 +1,7 @@
 import { rankReviewCandidates } from './review-inbox.mjs';
 import crypto from 'node:crypto';
 
-export function createReviewService({ actual, inbox, receiptQueue, categorySuggestions, cardmap = {}, suggestReview } = {}) {
+export function createReviewService({ actual, inbox, receiptQueue, categorySuggestions, cardmap = {}, suggestReview, tev } = {}) {
   if (!actual || !inbox) throw new Error('actual and inbox are required.');
   const find = (id) => inbox.list({ status: 'all' }).find((row) => row.id === id);
   const receiptSummary = (row) => ({
@@ -17,7 +17,16 @@ export function createReviewService({ actual, inbox, receiptQueue, categorySugge
     ...(row.resolution ? { resolution: { action: row.resolution.action || '', transactionId: row.resolution.transactionId || '', status: row.resolution.status || row.operation?.result?.status || 'complete' } } : {}),
     image: { available: Boolean(row.imagePath), ...(row.imageExpiresAt && !row.imageExpiredAt ? { expiresAt: row.imageExpiresAt } : {}), ...(row.imageExpiredAt ? { expiredAt: row.imageExpiredAt } : {}) },
   });
+  const suggestions = async (query) => Promise.all(inbox.list(query).map(async (row) => ({
+    ...row,
+    candidates: await Promise.all((row.candidates || []).map(async (candidate) => {
+      const result = await tev?.matches({ review: row, candidate });
+      const decision = row.source === 'receipt' ? result?.receiptMatch : result?.duplicate;
+      return decision ? { ...candidate, tev: { [row.source === 'receipt' ? 'receiptMatch' : 'duplicate']: decision } } : candidate;
+    })),
+  })));
   return {
+    suggestions,
     list: (query) => inbox.list(query),
     async propose({ id, instruction } = {}) {
       const row = find(id);

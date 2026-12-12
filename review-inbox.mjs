@@ -156,7 +156,7 @@ export function createReviewInbox({ filePath, receiptDir, now = Date.now } = {})
     },
     completeSuggestion(id, suggestion = {}) {
       const row = suggestionRow(id);
-      Object.assign(row.suggestion, { status: 'ready', categoryId: String(suggestion.categoryId || ''), category: String(suggestion.category || ''), confidence: String(suggestion.confidence || ''), reason: String(suggestion.reason || ''), nextAt: null, lastError: '' });
+      Object.assign(row.suggestion, { status: 'ready', categoryId: String(suggestion.categoryId || ''), category: String(suggestion.category || ''), probabilities: suggestion.probabilities && typeof suggestion.probabilities === 'object' ? clone(suggestion.probabilities) : undefined, confidence: String(suggestion.confidence || ''), reason: String(suggestion.reason || ''), nextAt: null, lastError: '' });
       row.updatedAt = now(); save(); return publicRow(row);
     },
     retrySuggestion(id, error, nextAt) {

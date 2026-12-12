@@ -431,7 +431,7 @@
   }
   function reviewPending(row) { return row.operation?.status === 'pending'; }
   function existingTransactionReview(row) { return row.source === 'legacy_import' || (row.source === 'plaid' && row.status === 'needs_categorization'); }
-  function reviewCandidateLabel(candidate) { const details = [candidate.merchant || 'Transaction', candidate.date, candidate.amountCents != null ? money(Math.abs(candidate.amountCents)) : '']; if (candidate.id) details.push(`ID ${String(candidate.id).slice(-8)}`); return details.filter(Boolean).join(' · '); }
+  function reviewCandidateLabel(candidate) { const details = [candidate.merchant || 'Transaction', candidate.date, candidate.amountCents != null ? money(Math.abs(candidate.amountCents)) : '']; const tev = candidate.tev?.duplicate || candidate.tev?.receiptMatch; if (tev) details.push(`Suggested match ${Math.round(tev.probability * 100)}% confidence`); if (candidate.id) details.push(`ID ${String(candidate.id).slice(-8)}`); return details.filter(Boolean).join(' · '); }
   function actualReviewCandidates(row) { return (row.candidates || []).filter((candidate) => !String(candidate.id || '').startsWith('plaid:')); }
   function reviewConfirmLabel(row) { return existingTransactionReview(row) ? 'Apply Changes' : row.source === 'receipt' ? row.reviewAction.startsWith('attach:') ? 'Attach Receipt' : 'Create Expense' : row.reviewAction.startsWith('merge:') ? 'Use Existing Transaction' : 'Import Transaction'; }
   async function proposeHomeReview(row) {

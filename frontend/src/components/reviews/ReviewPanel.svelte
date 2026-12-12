@@ -28,6 +28,7 @@
   $: busy = row?.id === busyId;
 
   $: receiptPending = row?.source === 'receipt' && !['match', 'new'].includes(row.status);
+  $: suggestionConfidence = Number(row?.suggestion?.confidence);
 
   function ocrStatus(localOcr, status) {
     const stage = { queued: 'Queued', ocr: 'Reading receipt', structuring: 'Structuring receipt', validating: 'Validating receipt', ready: 'Ready', failed: 'Local OCR failed' }[localOcr?.stage] || { processing: 'Processing receipt', retrying: 'Waiting to retry', failed: 'Extraction failed' }[status] || 'Queued';
@@ -52,6 +53,10 @@
         <span>{row.date} · {accountName(row)} {#if row.amountCents != null}· {money(Math.abs(row.amountCents))}{/if}</span>
       </div>
     </header>
+
+    {#if row.suggestion?.status === 'ready' && row.suggestion.category}
+      <output class="review-panel-copy">Suggested category: {row.suggestion.category}{#if Number.isFinite(suggestionConfidence)} ({Math.round(suggestionConfidence * 100)}% confidence){/if}</output>
+    {/if}
 
     {#if row.source === 'manual'}
       <p class="review-panel-copy">This reminder does not change the transaction. Mark it done when you have followed up.</p>

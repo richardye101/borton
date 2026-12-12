@@ -21,6 +21,20 @@ test('stages Plaid imports with candidate evidence and applies explicit decision
   assert.deepEqual(resolved, [{ id: 'plaid:new', resolution: { action: 'merge', transactionId: 'actual-1', status: 'complete' } }]);
 });
 
+test('adds transient tev duplicate suggestions without changing a review or writing to Actual', async () => {
+  const row = { id: 'plaid:new', source: 'plaid', merchant: 'Uniqlo', candidates: [{ id: 'actual-1', merchant: 'Uniqlo', confidence: 'strong' }] };
+  let writes = 0;
+  const reviews = createReviewService({
+    actual: { applyReview: async () => { writes += 1; } },
+    inbox: { list: () => [row] },
+    tev: { matches: async () => ({ duplicate: { probability: 0.91, confidence: 0.91 } }) },
+  });
+
+  assert.deepEqual(await reviews.suggestions(), [{ ...row, candidates: [{ ...row.candidates[0], tev: { duplicate: { probability: 0.91, confidence: 0.91 } } }] }]);
+  assert.equal(writes, 0);
+  assert.equal('tev' in row.candidates[0], false);
+});
+
 test('sends the owner-selected category and note only with an import decision', async () => {
   const writes = [];
   const actual = { async applyReview(row) { writes.push(row); return { status: 'complete', transactionId: 'actual-1' }; } };

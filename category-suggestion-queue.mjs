@@ -1,6 +1,6 @@
 const retryable = (error) => /429|busy|timeout|503|5\d\d/i.test(String(error?.message || error || ''));
 
-export function createCategorySuggestionQueue({ inbox, categories, suggest, now = Date.now, minIntervalMs = 20_000, autoStart = true } = {}) {
+export function createCategorySuggestionQueue({ inbox, categories, suggest, tev, now = Date.now, minIntervalMs = 20_000, autoStart = true } = {}) {
   if (!inbox || !categories || !suggest) throw new Error('inbox, categories, and suggest are required.');
   let running = null; let lastStart = -Infinity; let timer = null; let closed = false;
   const queued = () => inbox.list({ status: 'all' }).filter((row) => ['plaid', 'legacy_import'].includes(row.source) && ['queued', 'retrying'].includes(row.suggestion?.status));
@@ -25,10 +25,11 @@ export function createCategorySuggestionQueue({ inbox, categories, suggest, now 
         try {
           inbox.startSuggestion(row.id);
           const allowed = await categories();
-          const result = await suggest({ merchant: row.merchant, date: row.date, amountCents: row.amountCents, account: row.account, institution: row.institution, categories: allowed.map((category) => category.name) });
+          const input = { merchant: row.merchant, date: row.date, amountCents: row.amountCents, account: row.account, institution: row.institution, categories: allowed.map((category) => category.name) };
+          const result = await tev?.category(input, input.categories) || await suggest(input);
           const category = allowed.find((entry) => entry.name.toLowerCase() === String(result?.category || '').trim().toLowerCase());
           if (!category) throw Object.assign(Error('No usable category suggestion.'), { permanent: true });
-          inbox.completeSuggestion(row.id, { categoryId: category.id, category: category.name, confidence: result.confidence, reason: result.reason });
+          inbox.completeSuggestion(row.id, { categoryId: category.id, category: category.name, ...(result.probabilities ? { probabilities: result.probabilities } : {}), confidence: result.confidence, reason: result.reason || '' });
         } catch (error) {
           if (retryable(error) && !error.permanent) inbox.retrySuggestion(row.id, error.message, now() + Math.max(60_000, error.retryAfterMs || 0));
           else inbox.failSuggestion(row.id, error.message);
