@@ -586,7 +586,7 @@
   function toggleReviewSort(key) { reviewSort = { key, direction: reviewSort.key === key && reviewSort.direction === 'asc' ? 'desc' : 'asc' }; }
   function reviewSortIndicator(key) { return reviewSort.key === key ? reviewSort.direction === 'asc' ? '↑' : '↓' : ''; }
   function filteredReviews() { const matches = (value, filter) => String(value || '').toLowerCase().includes(filter.trim().toLowerCase()); const amount = (row) => String(Math.abs(row.amountCents || 0) / 100).includes(reviewFilters.amount.replace(/[^0-9.]/g, '')); return [...reviewsData.filter((row) => matches(row.date, reviewFilters.date) && matches(row.merchant, reviewFilters.merchant) && matches(row.account, reviewFilters.account) && matches(row.institution || row.source, reviewFilters.source) && amount(row))].sort((left, right) => { const a = reviewSort.key === 'amount' ? left.amountCents || 0 : String(left[reviewSort.key] || (reviewSort.key === 'source' ? left.institution || left.source : '')).toLowerCase(); const b = reviewSort.key === 'amount' ? right.amountCents || 0 : String(right[reviewSort.key] || (reviewSort.key === 'source' ? right.institution || right.source : '')).toLowerCase(); const order = a < b ? -1 : a > b ? 1 : 0; return reviewSort.direction === 'asc' ? order : -order; }); }
-  async function uploadReviewReceipts(event) { const files = [...(event.currentTarget.files || [])]; if (!files.length || reviewUploading) return; reviewUploading = true; reviewsError = ''; try { for (const file of files) { const body = new FormData(); body.set('receipt', file); const response = await fetch('/api/reviews/receipts', { method: 'POST', headers: { 'x-csrf-token': csrf }, body }); const data = await response.json(); if (!response.ok) throw Error(data.error || 'Receipt upload failed.'); } await loadReviews(); await loadHomeReviews(); } catch (error) { reviewsError = error.message; } finally { reviewUploading = false; event.currentTarget.value = ''; } }
+  async function uploadReviewReceipts(event) { const files = [...(event.currentTarget.files || [])]; if (!files.length || reviewUploading) return; reviewUploading = true; reviewsError = ''; try { for (const file of files) { const body = new FormData(); body.set('receipt', file); const response = await fetch('/api/reviews/receipts', { method: 'POST', headers: { 'x-csrf-token': csrf }, body }); const data = await response.json(); if (!response.ok) throw Error(data.error || 'Receipt upload failed.'); } await Promise.all([loadReviews(), loadHomeReviews(), loadReceipts()]); } catch (error) { reviewsError = error.message; } finally { reviewUploading = false; event.currentTarget.value = ''; } }
   function isPlaidSyncing(connectionId) { return plaidSyncing.has(connectionId); }
   async function plaidLink(connectionId = '') {
     plaidBusy = true; plaidError = '';
@@ -1261,7 +1261,7 @@
           {splitSummary}
         />
           {:else if view === 'receipts'}
-            <Receipts rows={receiptsData} error={receiptsError} {money} onRefresh={loadReceipts} onRetry={retryReceipt} />
+            <Receipts rows={receiptsData} error={receiptsError} {money} uploading={reviewUploading} onUpload={uploadReviewReceipts} onRefresh={loadReceipts} onRetry={retryReceipt} />
           {:else if view === 'reviews'}
             <Reviews
               rows={displayedReviews}

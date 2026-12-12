@@ -76,7 +76,7 @@ test('serves receipt images only through the authenticated archive endpoint', as
   }
 });
 
-test('adds the Receipt route, preview, retry, and review link in the receipt workspace', async () => {
+test('adds receipt scanning to the archive header and empty state without duplicating upload handling', async () => {
   const [app, router, routes, api, receiptPage, inbox] = await Promise.all([
     fs.promises.readFile(new URL('../frontend/src/App.svelte', import.meta.url), 'utf8'),
     fs.promises.readFile(new URL('../frontend/src/lib/router.js', import.meta.url), 'utf8'),
@@ -87,11 +87,21 @@ test('adds the Receipt route, preview, retry, and review link in the receipt wor
   ]);
   compile(app, { generate: 'client' });
   compile(inbox, { generate: 'client' });
+  compile(receiptPage, { generate: 'client' });
 
   assert.match(router, /'receipts'/);
   assert.match(routes, /\{ view: 'receipts', path: '\/receipts' \}/);
   assert.match(api, /\/api\/receipts/);
   assert.match(app, /import Receipts from '\.\/routes\/Receipts\.svelte'/);
+  assert.match(receiptPage, /import \{ Camera, ExternalLink, RotateCcw \} from '@lucide\/svelte'/);
+  assert.match(receiptPage, /export let uploading = false;/);
+  assert.match(receiptPage, /export let onUpload;/);
+  assert.match(receiptPage, /Scan Receipts/g);
+  assert.match(receiptPage, /<output class="receipt-queue-status" aria-live="polite">/);
+  assert.match(receiptPage, /accept="image\/jpeg,image\/png,image\/webp,image\/heic,image\/heif" multiple capture="environment" disabled=\{uploading\} on:change=\{onUpload\}/);
+  assert.match(app, /<Receipts rows=\{receiptsData\} error=\{receiptsError\} \{money\} uploading=\{reviewUploading\} onUpload=\{uploadReviewReceipts\} onRefresh=\{loadReceipts\} onRetry=\{retryReceipt\} \/>/);
+  assert.match(receiptPage, /const imageUrl = \(row\) => `\/api\/receipts\/\$\{encodeURIComponent\(row\.id\)\}\/image`/);
+  assert.match(receiptPage, /const uploadedAt = \(value\) =>/);
   assert.match(receiptPage, /Open in Reviews/);
   assert.match(receiptPage, /Retry OCR/);
   assert.match(receiptPage, /<dialog/);
