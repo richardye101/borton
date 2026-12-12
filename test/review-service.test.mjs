@@ -35,6 +35,21 @@ test('adds transient tev duplicate suggestions without changing a review or writ
   assert.equal('tev' in row.candidates[0], false);
 });
 
+test('preserves a paged review response while adding transient tev suggestions', async () => {
+  const page = { rows: [{ id: 'plaid:new', source: 'plaid', candidates: [{ id: 'actual-1' }] }], total: 41, attentionTransactionIds: ['actual-1'] };
+  const reviews = createReviewService({
+    actual: {},
+    inbox: { list: () => page },
+    tev: { matches: async () => ({ duplicate: { probability: 0.91, confidence: 0.91 } }) },
+  });
+
+  assert.deepEqual(await reviews.suggestions({ paged: true }), {
+    rows: [{ ...page.rows[0], candidates: [{ id: 'actual-1', tev: { duplicate: { probability: 0.91, confidence: 0.91 } } }] }],
+    total: 41,
+    attentionTransactionIds: ['actual-1'],
+  });
+});
+
 test('sends the owner-selected category and note only with an import decision', async () => {
   const writes = [];
   const actual = { async applyReview(row) { writes.push(row); return { status: 'complete', transactionId: 'actual-1' }; } };
