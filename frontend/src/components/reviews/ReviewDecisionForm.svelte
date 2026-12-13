@@ -79,7 +79,7 @@
   label { display: grid; min-inline-size: 0; gap: var(--space-2); color: var(--color-text); font-size: 0.8125rem; font-weight: 650; }
   label > span { display: flex; gap: var(--space-2); align-items: baseline; }
   label small { color: var(--color-accent-strong); font-size: 0.75rem; font-weight: 650; }
-  select, textarea, input { min-inline-size: 0; border: 1px solid var(--color-border); border-radius: var(--radius-sm); background: var(--color-surface); color: var(--color-text); font-size: 1rem; }
+  select, textarea, input { min-inline-size: 0; border: 1px solid var(--color-border-strong); border-radius: var(--radius-sm); background: var(--color-surface); color: var(--color-text); font-size: 1rem; }
   select, input { min-block-size: 2.5rem; padding-inline: var(--space-3); }
   textarea { padding: var(--space-3); line-height: 1.5; }
   select.suggested { border-color: var(--color-accent); background: var(--color-surface-accent); }
