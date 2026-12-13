@@ -227,3 +227,172 @@ dialog.chat:not([open]),dialog.receipt-preview-modal:not([open]),dialog.review-l
 .home-month-chart .bars button{grid-template-rows:auto minmax(0,1fr) auto}
 
 .cell-edit:hover{background:#e7f1eb;color:#176b4d}.cell-edit:focus-visible,.row-action:focus-visible{outline:2px solid var(--color-accent);outline-offset:2px}.row-action:hover{background:#d9e9df}.table-icon svg,.row-action svg{fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+
+/* Shared interface foundation */
+:root {
+  color: var(--color-text);
+  background: var(--color-canvas);
+  font-family: var(--font-sans);
+  font-size: 100%;
+  line-height: var(--leading-body);
+  text-rendering: optimizeLegibility;
+}
+
+body,
+button,
+input,
+select,
+textarea {
+  font-family: var(--font-sans);
+}
+
+button,
+.mobile-nav a,
+.mobile-more-links a,
+.mobile-more-links button,
+.receipt-actions a,
+.receipt-actions button {
+  border-radius: var(--radius-md);
+  font-weight: 600;
+  line-height: 1.25;
+}
+
+button:focus-visible,
+a:focus-visible,
+summary:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+[tabindex]:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 2px;
+}
+
+input,
+select,
+textarea {
+  min-width: 0;
+  min-height: 2.5rem;
+  border-color: var(--color-border-strong) !important;
+  border-radius: var(--radius-sm) !important;
+  color: var(--color-text);
+  line-height: 1.4;
+}
+
+input::placeholder,
+textarea::placeholder {
+  color: var(--color-text-muted);
+  opacity: 1;
+}
+
+.app-shell {
+  min-height: 100dvh;
+  background: var(--color-surface);
+}
+
+.workspace-nav {
+  background: var(--color-surface-muted);
+}
+
+.main {
+  min-width: 0;
+}
+
+#route-content .receipts-page,
+#route-content .accounts-page,
+#route-content .shared-page,
+#route-content .connections-page,
+#route-content .category-plan-page,
+#route-content .home-dashboard {
+  width: min(100%, var(--content-wide));
+  max-width: var(--content-wide);
+  margin-inline: auto;
+}
+
+#route-content .receipts-heading h1,
+#route-content .accounts-heading h2,
+#route-content .account-detail-heading h2,
+#route-content .category-plan-heading h2 {
+  font-size: var(--text-display);
+  line-height: var(--leading-tight);
+  letter-spacing: -0.035em;
+  text-wrap: balance;
+}
+
+#route-content .page-toolbar h2,
+#route-content .home-heading h2 {
+  font-size: var(--text-2xl) !important;
+  line-height: var(--leading-tight);
+  letter-spacing: -0.035em !important;
+}
+
+.receipts-heading p,
+.accounts-heading p,
+.category-plan-heading p,
+.home-heading p {
+  max-width: 68ch;
+  line-height: var(--leading-body);
+  text-wrap: pretty;
+}
+
+#route-content .receipts-message {
+  width: min(100%, 52rem);
+  max-width: 52rem;
+  padding: var(--space-5);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface-muted);
+}
+
+.amount,
+.summary-total strong,
+.accounts-total strong,
+.transaction-detail-heading > strong {
+  font-variant-numeric: tabular-nums;
+}
+
+.section-surface,
+.card,
+.connection-card,
+.review-later-modal,
+.receipt-workspace-preview,
+.receipt-preview-modal {
+  border-radius: var(--radius-lg);
+}
+
+@media (max-width: 760px) {
+  #route-content .mobile-nav {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+
+  #route-content .receipts-page,
+  #route-content .accounts-page,
+  #route-content .shared-page,
+  #route-content .connections-page,
+  #route-content .category-plan-page,
+  #route-content .home-dashboard {
+    width: 100%;
+  }
+
+  #route-content .receipts-message {
+    padding: var(--space-4);
+  }
+
+  #route-content .receipts-heading h1,
+  #route-content .accounts-heading h2,
+  #route-content .account-detail-heading h2,
+  #route-content .category-plan-heading h2 {
+    font-size: clamp(1.8rem, 8vw, 2.25rem);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
