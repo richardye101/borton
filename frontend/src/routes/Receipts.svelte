@@ -1,4 +1,5 @@
 <script>
+  import { tick } from 'svelte';
   import { Camera, ExternalLink, RotateCcw } from '@lucide/svelte';
 
   export let rows = [];
