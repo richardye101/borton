@@ -64,13 +64,13 @@ test('places receipt capture apart from Review controls and makes it a full-widt
   assert.match(reviews, /\.receipt-upload \{ inline-size: 100%; justify-content: center; \}/);
 });
 
-test('uses a selected bar-stack outline and flat monthly detail list', async () => {
+test('uses selected month label emphasis and a flat monthly detail list', async () => {
   const [home, css] = await Promise.all([source('routes/Home.svelte'), source('app.css')]);
 
   assert.match(home, /<strong>\{money\(row\.amountCents\)\}<\/strong>\s*<span class="bar stack"/);
   assert.match(css, /\.home-month-chart \.bars button\{grid-template-rows:auto minmax\(0,1fr\) auto\}/);
   assert.match(home, /<small>\{monthLabel\(row\.name\)\}<\/small>/);
-  assert.match(css, /\.home-month-chart \.bars button\[aria-pressed="true"\] \.stack\{outline:2px solid var\(--borton-moss\);outline-offset:3px\}/);
+  assert.match(css, /\.home-month-chart \.bars button\[aria-pressed="true"\]\{color:var\(--borton-moss\);font-weight:700\}/);
   assert.doesNotMatch(css, /\.home-month-chart \.bars button\[aria-pressed="true"\]\{[^}]*background/);
   assert.match(css, /\.month-breakdown\{margin-top:1rem;padding:.9rem 0 0;border-top:1px solid var\(--borton-line\);background:transparent;border-inline:0;border-radius:0\}/);
   assert.match(css, /@media\(max-width:760px\)\{[^}]*\.home-month-chart \.bars\{overflow-x:auto/);
