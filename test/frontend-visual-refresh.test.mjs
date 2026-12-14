@@ -69,6 +69,7 @@ test('uses selected month label emphasis and a flat monthly detail list', async 
 
   assert.match(home, /<strong>\{money\(row\.amountCents\)\}<\/strong>\s*<span class="bar stack"/);
   assert.match(css, /\.home-month-chart \.bars button\{grid-template-rows:auto minmax\(0,1fr\) auto\}/);
+  assert.match(css, /\.home-month-chart \.bars\{[^}]*margin-block-start:var\(--space-6\)/);
   assert.match(home, /<small>\{monthLabel\(row\.name\)\}<\/small>/);
   assert.match(css, /\.home-month-chart \.bars button\[aria-pressed="true"\]\{color:var\(--borton-moss\);font-weight:700\}/);
   assert.doesNotMatch(css, /\.home-month-chart \.bars button\[aria-pressed="true"\]\{[^}]*background/);

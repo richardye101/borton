@@ -29,7 +29,8 @@ export function createCategorySuggestionQueue({ inbox, categories, suggest, tev,
           const result = await tev?.category(input, input.categories) || await suggest(input);
           const category = allowed.find((entry) => entry.name.toLowerCase() === String(result?.category || '').trim().toLowerCase());
           if (!category) throw Object.assign(Error('No usable category suggestion.'), { permanent: true });
-          inbox.completeSuggestion(row.id, { categoryId: category.id, category: category.name, ...(result.probabilities ? { probabilities: result.probabilities } : {}), confidence: result.confidence, reason: result.reason || '' });
+          const confidence = Number(result?.probabilities?.[category.name]);
+          inbox.completeSuggestion(row.id, { categoryId: category.id, category: category.name, ...(result.probabilities ? { probabilities: result.probabilities } : {}), ...(Number.isFinite(confidence) ? { confidence } : {}), reason: result.reason || '' });
         } catch (error) {
           if (retryable(error) && !error.permanent) inbox.retrySuggestion(row.id, error.message, now() + Math.max(60_000, error.retryAfterMs || 0));
           else inbox.failSuggestion(row.id, error.message);

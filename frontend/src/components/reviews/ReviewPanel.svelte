@@ -28,7 +28,7 @@
   $: busy = row?.id === busyId;
 
   $: receiptPending = row?.source === 'receipt' && !['match', 'new'].includes(row.status);
-  $: suggestionConfidence = Number(row?.suggestion?.confidence);
+  $: suggestionConfidence = Number(row?.suggestion?.probabilities?.[row?.suggestion?.category]);
 
   function ocrStatus(localOcr, status) {
     const stage = { queued: 'Queued', ocr: 'Reading receipt', structuring: 'Structuring receipt', validating: 'Validating receipt', ready: 'Ready', failed: 'Local OCR failed' }[localOcr?.stage] || { processing: 'Processing receipt', retrying: 'Waiting to retry', failed: 'Extraction failed' }[status] || 'Queued';
@@ -54,8 +54,8 @@
       </div>
     </header>
 
-    {#if row.suggestion?.status === 'ready' && row.suggestion.category}
-      <output class="review-panel-copy">Suggested category: {row.suggestion.category}{#if Number.isFinite(suggestionConfidence)} ({Math.round(suggestionConfidence * 100)}% confidence){/if}</output>
+    {#if !row.proposal && row.suggestion?.status === 'ready' && row.suggestion.category}
+      <output class="review-panel-copy">Automatic category: {row.suggestion.category}{#if Number.isFinite(suggestionConfidence)} ({Math.round(suggestionConfidence * 100)}% confidence){/if}</output>
     {/if}
 
     {#if row.source === 'manual'}
@@ -108,7 +108,7 @@
   .review-instructions { display: grid; gap: var(--space-3); padding-block: var(--space-4); border-block: 1px solid var(--color-border); }
   label { display: grid; gap: var(--space-2); font-size: 0.8125rem; font-weight: 650; }
   textarea { inline-size: 100%; min-block-size: 5rem; padding: var(--space-3); border: 1px solid var(--color-border); border-radius: var(--radius-sm); background: var(--color-surface); color: var(--color-text); font-size: 1rem; line-height: 1.5; }
-  .review-instructions button { justify-self: start; }
+  .review-instructions button { justify-self: start; min-block-size: 2.5rem; padding: var(--space-2) var(--space-3); border: 1px solid var(--color-border-strong); background: transparent !important; color: var(--color-accent-strong) !important; }
   .review-decision { margin-block-start: var(--space-5); }
   .review-decision h3 { margin-block-end: var(--space-4); }
   .review-panel-empty { color: var(--color-text-muted); }

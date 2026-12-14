@@ -86,6 +86,7 @@
   .review-shares { grid-column: 1 / -1; }
   .review-shares > div { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: var(--space-3); align-items: end; }
   .review-shares > button { justify-self: start; }
+  button.secondary { min-block-size: 2.5rem; padding: var(--space-2) var(--space-3); border: 1px solid var(--color-border-strong); background: transparent !important; color: var(--color-accent-strong) !important; }
   .error { color: var(--color-danger); font-size: 0.875rem; line-height: 1.5; }
   .review-confirm { justify-self: start; }
   @media (max-width: 48rem) { .review-decision-fields, .review-shares, .review-shares > div { grid-template-columns: 1fr; } }

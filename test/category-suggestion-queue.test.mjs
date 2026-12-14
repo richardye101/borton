@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createCategorySuggestionQueue } from '../category-suggestion-queue.mjs';
 
-test('stores an allowed AI category suggestion on a staged import', async () => {
+test('stores an allowed AI category suggestion without an uncalibrated confidence', async () => {
   let time = 1000;
   const row = { id: 'plaid:one', source: 'plaid', merchant: 'Corner Coffee', date: '2026-11-08', amountCents: -450, account: 'Visa', institution: 'Bank', suggestion: { status: 'queued', attempts: 0, nextAt: time, lastError: '' } };
   const inbox = {
@@ -14,7 +14,7 @@ test('stores an allowed AI category suggestion on a staged import', async () => 
   };
   const queue = createCategorySuggestionQueue({ inbox, categories: async () => [{ id: 'coffee', name: 'Coffee' }], suggest: async () => ({ category: 'Coffee', confidence: 'high', reason: 'Merchant is a coffee shop.' }), now: () => time, minIntervalMs: 0, autoStart: false });
   await queue.run();
-  assert.deepEqual(row.suggestion, { status: 'ready', categoryId: 'coffee', category: 'Coffee', confidence: 'high', reason: 'Merchant is a coffee shop.', attempts: 1, nextAt: null, lastError: '' });
+  assert.deepEqual(row.suggestion, { status: 'ready', categoryId: 'coffee', category: 'Coffee', reason: 'Merchant is a coffee shop.', attempts: 1, nextAt: null, lastError: '' });
 });
 
 test('uses a confident tev category suggestion before the Gemini fallback', async () => {

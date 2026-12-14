@@ -121,7 +121,7 @@ const categorySuggestions = createCategorySuggestionQueue({
   inbox,
   categories: async () => (await actual.bootstrap()).categories,
   tev,
-  suggest: (input) => generateText('Category suggestions', [{ text: `Choose the single best category from the allowed list for this imported transaction. Use only an exact allowed category name. Return a short reason.\n${JSON.stringify(input)}` }], { type: 'OBJECT', properties: { category: { type: 'STRING' }, confidence: { type: 'STRING' }, reason: { type: 'STRING' } }, required: ['category', 'confidence', 'reason'] }),
+  suggest: (input) => generateText('Category suggestions', [{ text: `Choose the single best category from the allowed list for this imported transaction. Use only an exact allowed category name. Return a short reason.\n${JSON.stringify(input)}` }], { type: 'OBJECT', properties: { category: { type: 'STRING' }, reason: { type: 'STRING' } }, required: ['category', 'reason'] }),
 });
 reviews = createReviewService({
   actual, inbox, receiptQueue, categorySuggestions, cardmap, tev,
