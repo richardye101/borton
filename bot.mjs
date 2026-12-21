@@ -87,7 +87,8 @@ function initAgent({ readOnly = false, planOnly = false } = {}) {
     statePath: readOnly || planOnly ? null : path.resolve(__dir, cfg.actual.dataDir, 'agent-state.json'),
     allowedChatId: cfg.telegram.allowedChatId, readOnly, planOnly,
     allowedChatIds: cfg.agent?.relayEnabled === true ? [cfg.telegram.relayChannelId] : [],
-    currency: cfg.defaults.currency || 'CAD', timezone: cfg.agent?.timezone || 'America/Toronto' });
+    currency: cfg.defaults.currency || 'CAD', timezone: cfg.agent?.timezone || 'America/Toronto',
+    timeoutMs: Number(cfg.agent?.timeoutMs) || 60_000 });
 }
 async function sendAgentResult(chatId, result) {
   if (result.uncertain === null && typeof result.syncFailed === 'boolean' && result.completed?.some(c=>c.result?.domain==='receipt')) {
