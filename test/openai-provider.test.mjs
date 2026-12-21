@@ -51,6 +51,7 @@ test('sends local vision requests in the OpenAI-compatible format', async () => 
         tools: [],
         tool_choice: 'none',
         think: false,
+        max_tokens: 1024,
         options: { num_predict: 1024 },
       }),
     },
