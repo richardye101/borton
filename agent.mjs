@@ -135,7 +135,7 @@ const openAiResponse = (data, name) => {
   return { role: 'model', parts };
 };
 
-export function createOpenAiGenerate({ baseUrl, apiKey, model, fetchImpl = globalThis.fetch }) {
+export function createOpenAiGenerate({ baseUrl, apiKey, model, numPredict = 1024, fetchImpl = globalThis.fetch }) {
   return async ({ contents, declarations, system, signal }) => {
     if (signal.aborted) throw new RetryableError('OpenAI-compatible request timed out.');
     let response;
@@ -150,7 +150,7 @@ export function createOpenAiGenerate({ baseUrl, apiKey, model, fetchImpl = globa
           tools: declarations.map(declaration => ({ type: 'function', function: { ...declaration, parameters: openAiSchema(declaration.parameters) } })),
           tool_choice: declarations.length ? 'auto' : 'none',
           think: false,
-          options: { num_predict: 1024 },
+          options: { num_predict: numPredict },
         }),
       });
     } catch (cause) {
@@ -158,7 +158,9 @@ export function createOpenAiGenerate({ baseUrl, apiKey, model, fetchImpl = globa
     }
     if (!response.ok) {
       const retryDelay = response.status === 429 ? retryAfterMs(response) : 0;
+      const errorBody = await response.text().catch(() => '');
       const cause = new Error(`${model}: HTTP ${response.status}`);
+      if (response.status === 400 && /does not support tools/i.test(errorBody)) throw new RetryableError(`OpenAI-compatible ${model} does not support tools.`, retryDelay, { cause });
       if (response.status === 429 || response.status >= 500) throw new RetryableError(`OpenAI-compatible HTTP ${response.status}.`, retryDelay, { cause });
       throw new Error(`OpenAI-compatible HTTP ${response.status}.`, { cause });
     }

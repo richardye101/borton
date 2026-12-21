@@ -3,14 +3,15 @@ import test from 'node:test';
 import * as agent from '../agent.mjs';
 import { RetryableError } from '../retry-queue.mjs';
 
-const response = (body, status = 200) => ({ ok: status >= 200 && status < 300, status, json: async () => body });
-const createGenerator = (fetchImpl) => {
+const response = (body, status = 200) => ({ ok: status >= 200 && status < 300, status, json: async () => body, text: async () => JSON.stringify(body) });
+const createGenerator = (fetchImpl, options = {}) => {
   assert.equal(typeof agent.createOpenAiGenerate, 'function');
   return agent.createOpenAiGenerate({
     baseUrl: 'http://ollama.local/v1',
     apiKey: 'ollama',
     model: 'gemma4:e2b',
     fetchImpl,
+    ...options,
   });
 };
 
@@ -63,6 +64,26 @@ test('rejects an incomplete local response as retryable', async () => {
     generate({ system: '', declarations: [], contents: [], signal: AbortSignal.timeout(1_000) }),
     (error) => error instanceof RetryableError && /incomplete response/.test(error.message),
   );
+});
+
+test('treats unsupported tools as a fallbackable local-model failure', async () => {
+  const generate = createGenerator(async () => response({ error: { message: 'does not support tools' } }, 400));
+
+  await assert.rejects(
+    generate({ system: '', declarations: [{ name: 'lookup', description: 'Look up data', parameters: { type: 'object', properties: {} } }], contents: [], signal: AbortSignal.timeout(1_000) }),
+    (error) => error instanceof RetryableError && /does not support tools/.test(error.message),
+  );
+});
+
+test('uses a bounded output budget when configured for a local agent', async () => {
+  const requests = [];
+  const generate = createGenerator(async (_url, options) => {
+    requests.push(options);
+    return response({ choices: [{ message: { content: 'LOCAL_OK' } }] });
+  }, { numPredict: 256 });
+
+  await generate({ system: '', declarations: [], contents: [], signal: AbortSignal.timeout(1_000) });
+  assert.equal(JSON.parse(requests[0].body).options.num_predict, 256);
 });
 
 test('maps retryable local HTTP failures to RetryableError', async () => {

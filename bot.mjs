@@ -457,12 +457,13 @@ const DEFAULT_AI_ROUTES = createAiFallbackRoutes({
   localModel: LOCAL_AI?.model,
 });
 const localGenerate = (request) => createOpenAiGenerate({ ...LOCAL_AI })(request);
+const localAgentGenerate = (request) => createOpenAiGenerate({ ...LOCAL_AI, numPredict: 256 })(request);
 const agentGateway = createAiGateway({
   routes: { text: cfg.ai?.routes?.text || DEFAULT_AI_ROUTES.text },
   providers: {
     groq: { text: (request, model) => createGroqGenerate({ apiKey: GROQ_KEY, model })(request) },
     gemini: { text: (request, model) => createGeminiGenerate({ apiKey: GEMINI_KEY, models: [model] })(request) },
-    ...(LOCAL_AI ? { openai: { text: localGenerate } } : {}),
+    ...(LOCAL_AI ? { openai: { text: localAgentGenerate } } : {}),
   },
 });
 const GEMINI_TIMEOUT_MS = 60_000;
