@@ -9,6 +9,10 @@ export function createAiFallbackRoutes({ groqModel, geminiModels = [], localMode
   };
 }
 
+export function mergeAiRoutes(defaultRoutes, configuredRoutes = {}) {
+  return { ...defaultRoutes, ...configuredRoutes };
+}
+
 export function createAiGateway({ routes = {}, providers = {} } = {}) {
   return {
     async run(type, request) {

@@ -8,7 +8,7 @@ import { createAudioTranscriber, createGroqAudioTranscriber } from './audio-tran
 import { createWebApplication } from './web-app.mjs';
 import { createWebAgent } from './web-agent.mjs';
 import { createGeminiGenerate, createGroqGenerate, createOpenAiGenerate } from './agent.mjs';
-import { createAiFallbackRoutes, createAiGateway } from './ai-gateway.mjs';
+import { createAiFallbackRoutes, createAiGateway, mergeAiRoutes } from './ai-gateway.mjs';
 import { RetryableError } from './retry-queue.mjs';
 import { createWebAuth } from './web-auth.mjs';
 import { createWebServer } from './web-server.mjs';
@@ -75,10 +75,8 @@ const defaultAiRoutes = createAiFallbackRoutes({
   geminiModels: models,
   localModel: localAi?.model,
 });
-const aiRoutes = cfg.ai?.routes || {
-  ...defaultAiRoutes,
-  transcription: [...(process.env.GROQ_API_KEY ? [{ provider: 'groq', model: cfg.groq?.transcriptionModel || 'whisper-large-v3-turbo' }] : []), ...models.map((model) => ({ provider: 'gemini', model }))],
-};
+const aiRoutes = mergeAiRoutes(defaultAiRoutes, cfg.ai?.routes);
+aiRoutes.transcription ??= [...(process.env.GROQ_API_KEY ? [{ provider: 'groq', model: cfg.groq?.transcriptionModel || 'whisper-large-v3-turbo' }] : []), ...models.map((model) => ({ provider: 'gemini', model }))];
 const gateway = createAiGateway({ routes: aiRoutes, providers: {
   gemini: {
     receipt: ({ parts, responseSchema }, model) => generate(parts, responseSchema, [model]),

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { RetryableError } from '../retry-queue.mjs';
-import { createAiFallbackRoutes, createAiGateway } from '../ai-gateway.mjs';
+import { createAiFallbackRoutes, createAiGateway, mergeAiRoutes } from '../ai-gateway.mjs';
 
 const routes = {
   text: [{ provider: 'groq', model: 'groq-first' }, { provider: 'gemini', model: 'gemini-fallback' }],
@@ -89,5 +89,17 @@ test('does not change fallback routes without local configuration', () => {
       { provider: 'gemini', model: 'gemini-first' },
       { provider: 'gemini', model: 'gemini-second' },
     ],
+  });
+});
+
+test('keeps default receipt routes when text routing is overridden', () => {
+  assert.deepEqual(mergeAiRoutes({
+    text: [{ provider: 'groq', model: 'groq-first' }],
+    receipt: [{ provider: 'gemini', model: 'gemini-vision' }],
+  }, {
+    text: [{ provider: 'openai', model: 'qwen2.5:3b' }],
+  }), {
+    text: [{ provider: 'openai', model: 'qwen2.5:3b' }],
+    receipt: [{ provider: 'gemini', model: 'gemini-vision' }],
   });
 });
