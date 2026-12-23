@@ -5,6 +5,7 @@ const retryable = (error) => /429|busy|timeout|503/i.test(String(error?.message 
 export function createReceiptReviewQueue({ inbox, extractor, matchReceipt = async () => ({}), now = Date.now, minIntervalMs = 20_000, autoStart = true } = {}) {
   if (!inbox || !extractor?.extractImage) throw new Error('inbox and extractor are required.');
   let running = null; let lastStart = -Infinity; let timer = null; let closed = false;
+  for (const row of inbox.list()) if (row.status === 'processing') inbox.retryReceipt(row.id, 'Processing interrupted; retrying.', now());
   const nextDelay = () => {
     const queued = inbox.list().filter((row) => ['queued', 'retrying'].includes(row.status));
     if (!queued.length) return null;

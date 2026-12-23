@@ -2,6 +2,23 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createReceiptReviewQueue } from '../receipt-review-queue.mjs';
 
+test('requeues a receipt interrupted during processing', () => {
+  const row = { id: 'receipt:interrupted', status: 'processing' };
+  const retried = [];
+  const inbox = {
+    list: () => [row],
+    retryReceipt: (id, error, nextAt) => {
+      retried.push({ id, error, nextAt });
+      Object.assign(row, { status: 'retrying', lastError: error, nextAt });
+    },
+    cleanup: () => ({ removed: 0 }),
+  };
+
+  createReceiptReviewQueue({ inbox, now: () => 1_000, autoStart: false, extractor: { extractImage: async () => ({ receipts: [] }) } });
+
+  assert.deepEqual(retried, [{ id: 'receipt:interrupted', error: 'Processing interrupted; retrying.', nextAt: 1_000 }]);
+});
+
 test('processes receipt jobs serially and retries temporary OCR failures', async () => {
   let time = 1_000; const calls = []; const rows = new Map();
   const inbox = {
