@@ -12,7 +12,7 @@ const reviewFixture = Array.from({ length: 10 }, (_, index) => ({
   source: index % 2 ? 'receipt' : 'plaid',
 }));
 
-test('keeps a selected ten-row review decision in one active panel', async () => {
+test('keeps the queue visible until a review is selected', async () => {
   const [inbox, queue, panel] = await Promise.all([
     source('../frontend/src/routes/Inbox.svelte'),
     source('../frontend/src/components/reviews/ReviewQueue.svelte'),
@@ -21,6 +21,9 @@ test('keeps a selected ten-row review decision in one active panel', async () =>
 
   assert.equal(reviewFixture.length, 10);
   assert.match(inbox, /bind:selectedId/);
+  assert.doesNotMatch(inbox, /selectedId = rows\[0\]\.id/);
+  assert.match(inbox, /class:has-selection=\{selected\}/);
+  assert.match(inbox, /\{#if selected\}/);
   assert.match(queue, /export let rows = \[\]/);
   assert.match(queue, /aria-current=\{row\.id === selectedId \? 'true' : undefined\}/);
   assert.match(panel, /\{#if row\}/);

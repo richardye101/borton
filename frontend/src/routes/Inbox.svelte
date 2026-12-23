@@ -27,7 +27,7 @@
   let reviewQueue;
   let reviewPanel;
 
-  $: if (rows.length && !rows.some((row) => row.id === selectedId)) selectedId = rows[0].id;
+  $: if (selectedId && !rows.some((row) => row.id === selectedId)) selectedId = '';
   $: selected = rows.find((row) => row.id === selectedId) || null;
   $: if (selectedId && selectedId !== linkedSelection && rows.some((row) => row.id === selectedId)) { linkedSelection = selectedId; void openLinkedReview(); }
 
@@ -88,34 +88,36 @@
   }
 </script>
 
-<section class:mobile-panel-open={mobilePanelOpen} class="review-inbox" aria-label="Open review inbox">
+<section class:mobile-panel-open={mobilePanelOpen} class:has-selection={selected} class="review-inbox" aria-label="Open review inbox">
   {#if error}<output class="error" role="alert">{error}</output>{/if}
   {#if rows.length}
     <div class="review-inbox-queue">
       <ReviewQueue bind:this={reviewQueue} bind:selectedId {rows} {total} {loading} {money} {accountName} on:select={openMobilePanel} on:more={onLoadMore} />
     </div>
-    {#key selectedId}
-      <div class="review-inbox-detail" in:panelEnter out:panelExit>
-        <ReviewPanel
-          bind:this={reviewPanel}
-          row={selected}
-          {categories}
-          {accounts}
-          {busyId}
-          {money}
-          {accountName}
-          {pending}
-          {candidates}
-          {candidateLabel}
-          {confirmLabel}
-          on:back={closeMobilePanel}
-          on:propose={(event) => onPropose(event.detail)}
-          on:confirm={(event) => completeReview(onConfirm, event.detail)}
-          on:complete={(event) => completeReview(onComplete, event.detail)}
-          on:ignore={(event) => completeReview(onIgnore, event.detail)}
-        />
-      </div>
-    {/key}
+    {#if selected}
+      {#key selectedId}
+        <div class="review-inbox-detail" in:panelEnter out:panelExit>
+          <ReviewPanel
+            bind:this={reviewPanel}
+            row={selected}
+            {categories}
+            {accounts}
+            {busyId}
+            {money}
+            {accountName}
+            {pending}
+            {candidates}
+            {candidateLabel}
+            {confirmLabel}
+            on:back={closeMobilePanel}
+            on:propose={(event) => onPropose(event.detail)}
+            on:confirm={(event) => completeReview(onConfirm, event.detail)}
+            on:complete={(event) => completeReview(onComplete, event.detail)}
+            on:ignore={(event) => completeReview(onIgnore, event.detail)}
+          />
+        </div>
+      {/key}
+    {/if}
   {:else if loading}
     <p class="review-inbox-status" aria-live="polite">Loading reviews…</p>
   {:else}
@@ -124,7 +126,8 @@
 </section>
 
 <style>
-  .review-inbox { display: grid; grid-template-columns: minmax(17rem, 0.72fr) minmax(0, 1.28fr); gap: var(--space-6); max-inline-size: 72rem; }
+  .review-inbox { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-6); max-inline-size: 72rem; }
+  .review-inbox.has-selection { grid-template-columns: minmax(17rem, 0.72fr) minmax(0, 1.28fr); }
   .review-inbox-queue { min-inline-size: 0; }
   .review-inbox-detail { min-inline-size: 0; }
   .error { grid-column: 1 / -1; color: var(--color-danger); font-size: 0.875rem; line-height: 1.5; }
