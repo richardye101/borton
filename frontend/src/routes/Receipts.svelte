@@ -38,7 +38,7 @@
   <header class="receipts-heading">
     <div><h1 id="receipts-title">Receipts</h1><p>Check each receipt scan, then make the final decision in Reviews.</p></div>
     <div class="receipts-heading-actions">
-      <label class="receipt-upload"><Camera aria-hidden="true" size={20} strokeWidth={2.5} /><span>{uploading ? 'Queueing…' : 'Scan Receipts'}</span><input type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif" multiple capture="environment" disabled={uploading} on:change={onUpload}></label>
+      <label class="receipt-upload"><Camera aria-hidden="true" size={20} strokeWidth={2.5} /><span>{uploading ? 'Queueing…' : 'Add Receipts'}</span><input type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif" multiple disabled={uploading} on:change={onUpload}></label>
       <button class="secondary" type="button" on:click={onRefresh}>Refresh</button>
     </div>
   </header>
@@ -48,7 +48,7 @@
   {#if error}
     <section class="receipts-message" aria-labelledby="receipts-error-title"><h2 id="receipts-error-title">Receipts Could Not Load</h2><p>{error}</p><button type="button" on:click={onRefresh}>Try Again</button></section>
   {:else if !rows.length}
-    <section class="receipts-message" aria-labelledby="receipts-empty-title"><h2 id="receipts-empty-title">No Receipts Yet</h2><p>Receipt scans will remain here while they are processed and after you settle them.</p><label class="receipt-upload"><Camera aria-hidden="true" size={20} strokeWidth={2.5} /><span>{uploading ? 'Queueing…' : 'Scan Receipts'}</span><input type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif" multiple capture="environment" disabled={uploading} on:change={onUpload}></label></section>
+    <section class="receipts-message" aria-labelledby="receipts-empty-title"><h2 id="receipts-empty-title">No Receipts Yet</h2><p>Add receipt images from your photo library or files. They remain here while they are processed and after you settle them.</p><label class="receipt-upload"><Camera aria-hidden="true" size={20} strokeWidth={2.5} /><span>{uploading ? 'Queueing…' : 'Add Receipts'}</span><input type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif" multiple disabled={uploading} on:change={onUpload}></label></section>
   {:else}
     <ol class="receipt-list">
       {#each rows as row (row.id)}

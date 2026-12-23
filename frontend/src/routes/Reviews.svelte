@@ -36,7 +36,7 @@
 </script>
 
 <section class="reviews-page">
-  <div class="reviews-heading"><div><h1>Reviews</h1><p>Confirm each change before it reaches Actual.</p></div><div class="reviews-heading-actions"><label class="receipt-upload"><Camera aria-hidden="true" size={20} strokeWidth={2.5} /><span>{uploading ? 'Queueing…' : 'Scan Receipts'}</span><input type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif" multiple capture="environment" disabled={uploading} on:change={onUpload}></label></div></div>
+  <div class="reviews-heading"><div><h1>Reviews</h1><p>Confirm each change before it reaches Actual.</p></div><div class="reviews-heading-actions"><label class="receipt-upload"><Camera aria-hidden="true" size={20} strokeWidth={2.5} /><span>{uploading ? 'Queueing…' : 'Add Receipts'}</span><input type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif" multiple disabled={uploading} on:change={onUpload}></label></div></div>
   <div class="reviews-tools">
     <select bind:value={status} on:change={onStatusChange} aria-label="Review status"><option value="open">Open</option><option value="completed">Completed</option><option value="all">All</option></select>
     {#if status === 'completed'}<button class="secondary" on:click={onAudit} disabled={auditing}>{auditing ? 'Checking…' : 'Review Past Imports'}</button>{/if}

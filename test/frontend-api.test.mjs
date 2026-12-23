@@ -277,7 +277,8 @@ test('shows an action-oriented empty state for Reviews instead of an empty table
   ]);
   assert.match(inbox, /No Open Reviews/);
   assert.match(inbox, /New bank transactions and receipts appear here/);
-  assert.match(reviews, /Scan Receipts/);
+  assert.match(reviews, /Add Receipts/);
+  assert.doesNotMatch(reviews, /capture="environment"/);
 });
 
 test('lets the completed Reviews view audit and display verified historical imports', async () => {

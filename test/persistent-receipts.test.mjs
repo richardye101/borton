@@ -96,9 +96,10 @@ test('adds receipt scanning to the archive header and empty state without duplic
   assert.match(receiptPage, /import \{ Camera, ExternalLink, RotateCcw \} from '@lucide\/svelte'/);
   assert.match(receiptPage, /export let uploading = false;/);
   assert.match(receiptPage, /export let onUpload;/);
-  assert.match(receiptPage, /Scan Receipts/g);
+  assert.match(receiptPage, /Add Receipts/g);
   assert.match(receiptPage, /<output class="receipt-queue-status" aria-live="polite">/);
-  assert.match(receiptPage, /accept="image\/jpeg,image\/png,image\/webp,image\/heic,image\/heif" multiple capture="environment" disabled=\{uploading\} on:change=\{onUpload\}/);
+  assert.match(receiptPage, /accept="image\/jpeg,image\/png,image\/webp,image\/heic,image\/heif" multiple disabled=\{uploading\} on:change=\{onUpload\}/);
+  assert.doesNotMatch(receiptPage, /capture="environment"/);
   assert.match(app, /<Receipts rows=\{receiptsData\} error=\{receiptsError\} \{money\} uploading=\{reviewUploading\} onUpload=\{uploadReviewReceipts\} onRefresh=\{loadReceipts\} onRetry=\{retryReceipt\} \/>/);
   assert.match(receiptPage, /const imageUrl = \(row\) => `\/api\/receipts\/\$\{encodeURIComponent\(row\.id\)\}\/image`/);
   assert.match(receiptPage, /const uploadedAt = \(value\) =>/);

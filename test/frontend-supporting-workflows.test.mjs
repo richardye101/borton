@@ -23,7 +23,7 @@ test('supporting workflow routes compile with their real controls', async () => 
   }
 
   assert.match(routes[0], /accept="image\/jpeg,image\/png,image\/webp,image\/heic,image\/heif"/);
-  assert.match(routes[0], /Scan Receipts/);
+  assert.match(routes[0], /Add Receipts/);
   assert.match(routes[1], /Don't import/);
   assert.match(routes[1], /Sync now/);
   assert.match(routes[2], /Save expenses/);
@@ -42,7 +42,8 @@ test('makes repeated and destructive review actions clear and keyboard-safe', as
 
   assert.match(reviews, /import \{ Camera \} from '@lucide\/svelte';/);
   assert.match(reviews, /<div class="reviews-heading"><div><h1>Reviews<\/h1><p>[^<]*<\/p><\/div><div class="reviews-heading-actions"><label class="receipt-upload"><Camera aria-hidden="true" size=\{20\} strokeWidth=\{2\.5\}/);
-  assert.match(reviews, /type="file"[^>]*multiple[^>]*capture="environment"/);
+  assert.match(reviews, /type="file"[^>]*multiple[^>]*disabled=\{uploading\}/);
+  assert.doesNotMatch(reviews, /capture="environment"/);
   assert.match(reviews, /<div class="reviews-tools">[\s\S]*?<select bind:value={status}/);
   assert.match(reviews, /class="receipt-status" aria-live="polite"/);
   assert.match(app, /action === 'ignore' && !confirm\('Ignore this review\? It will remain in completed history\.'\)/);
