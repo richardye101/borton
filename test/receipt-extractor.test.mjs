@@ -30,6 +30,27 @@ test('rejects unsupported or oversized uploads before calling Gemini', async () 
   assert.equal(calls, 0);
 });
 
+test('waits five minutes for an Emmy OCR request by default', async () => {
+  const originalTimeout = AbortSignal.timeout; const timeouts = [];
+  AbortSignal.timeout = (milliseconds) => {
+    timeouts.push(milliseconds);
+    return new AbortController().signal;
+  };
+  try {
+    const localExtract = createEmmyReceiptExtractor({
+      url: 'http://emmy.test/extract',
+      token: 'shared-token',
+      fetchImpl: async (url, options) => options.method === 'POST'
+        ? Response.json({ id: 'job-1' }, { status: 202 })
+        : Response.json({ stage: 'ready', result: { receipts: [{ merchant: 'Local shop', total: 5 }] } }),
+    });
+    await localExtract(Buffer.from('receipt'), 'image/jpeg');
+    assert.deepEqual(timeouts, [300_000, 300_000]);
+  } finally {
+    AbortSignal.timeout = originalTimeout;
+  }
+});
+
 test('uses the Emmy job first and falls back to Gemini after a failed local job', async () => {
   const requests = []; const progress = []; let geminiCalls = 0;
   const localExtract = createEmmyReceiptExtractor({

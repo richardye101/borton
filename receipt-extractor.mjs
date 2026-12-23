@@ -42,7 +42,7 @@ const progress = (status, onProgress) => {
   onProgress?.({ stage: status.stage, ...timing });
 };
 
-export function createEmmyReceiptExtractor({ url, token, fetchImpl = globalThis.fetch, timeoutMs = 60_000, pollIntervalMs = 500 } = {}) {
+export function createEmmyReceiptExtractor({ url, token, fetchImpl = globalThis.fetch, timeoutMs = 300_000, pollIntervalMs = 500 } = {}) {
   if (!url || !token) return null;
   const jobsUrl = (id) => new URL(`/jobs/${encodeURIComponent(id)}`, url).toString();
   const request = async (requestUrl, options, permanent = false) => {
