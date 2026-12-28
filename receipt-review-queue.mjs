@@ -29,9 +29,17 @@ export function createReceiptReviewQueue({ inbox, extractor, matchReceipt = asyn
       const image = inbox.readReceipt(row.id);
       const result = await extractor.extractImage(image.buffer, image.mime, { onProgress: (progress) => inbox.updateReceiptProgress?.(row.id, progress) });
       const receipt = normalizeReceipts(result)[0];
-      const hasReviewWarnings = Array.isArray(receipt?.review_warnings) && receipt.review_warnings.some((warning) => typeof warning === 'string' && warning.trim());
-      const match = receipt && !hasReviewWarnings ? await matchReceipt({ row, receipt }) : {};
-      inbox.completeReceipt(row.id, receipt ? { ...receipt, amountCents: Math.round(receipt.total * 100), candidates: [], ...match } : { status: 'failed', lastError: 'No receipt found.' });
+      if (!receipt) {
+        inbox.completeReceipt(row.id, { status: 'failed', lastError: 'No receipt found.' });
+        return;
+      }
+      const reviewWarnings = Array.isArray(receipt.review_warnings) ? receipt.review_warnings.filter((warning) => typeof warning === 'string' && warning.trim()) : [];
+      let match = {};
+      if (!reviewWarnings.length) {
+        try { match = await matchReceipt({ row, receipt }); }
+        catch { reviewWarnings.push('Transaction matching is unavailable; review the receipt manually.'); }
+      }
+      inbox.completeReceipt(row.id, { ...receipt, amountCents: Math.round(receipt.total * 100), candidates: [], ...match, ...(reviewWarnings.length ? { candidates: [], review_warnings: reviewWarnings } : {}) });
     } catch (error) {
       if (retryable(error)) inbox.retryReceipt(row.id, error.message, now() + Math.max(60_000, error.retryAfterMs || 0));
       else inbox.failReceipt(row.id, error.message);
