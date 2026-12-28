@@ -201,6 +201,16 @@ export function createReviewService({ actual, inbox, receiptQueue, categorySugge
       if (!receiptQueue) throw new Error('Receipt retries are unavailable.');
       return receiptQueue.retry(id);
     },
+    reprocessReceipt({ id } = {}) {
+      const row = find(id);
+      if (!row || row.source !== 'receipt') throw new Error('Receipt review not found.');
+      if (!receiptQueue) throw new Error('Receipt reprocessing is unavailable.');
+      return receiptQueue.reprocess([id])[0];
+    },
+    reprocessReceipts({ ids } = {}) {
+      if (!receiptQueue) throw new Error('Receipt reprocessing is unavailable.');
+      return { rows: receiptQueue.reprocess(ids).map((row) => ({ id: row.id, status: row.status })) };
+    },
     stageReceipts(files = []) {
       if (!receiptQueue) throw new Error('Receipt uploads are unavailable.');
       return receiptQueue.enqueue(files);

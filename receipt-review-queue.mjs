@@ -2,8 +2,9 @@ import { normalizeReceipts } from './receipt-utils.mjs';
 
 const retryable = (error) => /429|busy|timeout|503/i.test(String(error?.message || ''));
 
-export function createReceiptReviewQueue({ inbox, extractor, matchReceipt = async () => ({}), now = Date.now, minIntervalMs = 20_000, autoStart = true } = {}) {
+export function createReceiptReviewQueue({ inbox, extractor, matchReceipt = async () => ({}), now = Date.now, minIntervalMs = 20_000, maxConcurrent = 4, autoStart = true } = {}) {
   if (!inbox || !extractor?.extractImage) throw new Error('inbox and extractor are required.');
+  if (!Number.isSafeInteger(maxConcurrent) || maxConcurrent < 1) throw new Error('maxConcurrent must be a positive integer.');
   let running = null; let lastStart = -Infinity; let timer = null; let closed = false;
   for (const row of inbox.list()) if (row.status === 'processing') inbox.retryReceipt(row.id, 'Processing interrupted; retrying.', now());
   const nextDelay = () => {
@@ -22,27 +23,42 @@ export function createReceiptReviewQueue({ inbox, extractor, matchReceipt = asyn
     const staged = files.map((file) => inbox.stageReceipt(file));
     schedule(); return staged;
   };
+  const processReceipt = async (row) => {
+    try {
+      inbox.startReceipt?.(row.id);
+      const image = inbox.readReceipt(row.id);
+      const result = await extractor.extractImage(image.buffer, image.mime, { onProgress: (progress) => inbox.updateReceiptProgress?.(row.id, progress) });
+      const receipt = normalizeReceipts(result)[0];
+      const hasReviewWarnings = Array.isArray(receipt?.review_warnings) && receipt.review_warnings.some((warning) => typeof warning === 'string' && warning.trim());
+      const match = receipt && !hasReviewWarnings ? await matchReceipt({ row, receipt }) : {};
+      inbox.completeReceipt(row.id, receipt ? { ...receipt, amountCents: Math.round(receipt.total * 100), candidates: [], ...match } : { status: 'failed', lastError: 'No receipt found.' });
+    } catch (error) {
+      if (retryable(error)) inbox.retryReceipt(row.id, error.message, now() + Math.max(60_000, error.retryAfterMs || 0));
+      else inbox.failReceipt(row.id, error.message);
+    }
+  };
   const run = async () => {
     if (running) return running;
     running = (async () => {
-      for (const row of inbox.list()) {
-        if (!['queued', 'retrying'].includes(row.status) || (row.nextAt || 0) > now()) continue;
-        if (now() - lastStart < minIntervalMs) break;
+      while (!closed) {
+        const eligible = inbox.list().filter((row) => ['queued', 'retrying'].includes(row.status) && (row.nextAt || 0) <= now());
+        if (!eligible.length || now() - lastStart < minIntervalMs) break;
+        const batch = eligible.slice(0, maxConcurrent);
         lastStart = now();
-        try {
-          inbox.startReceipt?.(row.id);
-          const image = inbox.readReceipt(row.id);
-          const result = await extractor.extractImage(image.buffer, image.mime, { onProgress: (progress) => inbox.updateReceiptProgress?.(row.id, progress) });
-          const receipt = normalizeReceipts(result)[0];
-          inbox.completeReceipt(row.id, receipt ? { ...receipt, amountCents: Math.round(receipt.total * 100), candidates: [], ...await matchReceipt({ row, receipt }) } : { status: 'failed', lastError: 'No receipt found.' });
-        } catch (error) {
-          if (retryable(error)) inbox.retryReceipt(row.id, error.message, now() + Math.max(60_000, error.retryAfterMs || 0));
-          else inbox.failReceipt(row.id, error.message);
-        }
+        await Promise.all(batch.map(processReceipt));
       }
     })().finally(() => { running = null; schedule(); });
     return running;
   };
   schedule();
-  return { enqueue, list: () => inbox.list(), run, retry(id) { const row = inbox.retryReceipt(id, '', now()); schedule(); return row; }, getImage(id) { return inbox.list({ status: 'all' }).find((row) => row.id === id) || null; }, cleanup: () => inbox.cleanup(), close() { closed = true; if (timer) clearTimeout(timer); timer = null; } };
+  return {
+    enqueue,
+    list: () => inbox.list(),
+    run,
+    retry(id) { const row = inbox.retryReceipt(id, '', now()); schedule(); return row; },
+    reprocess(ids) { const rows = inbox.requeueReceipts(ids, now()); schedule(); return rows; },
+    getImage(id) { return inbox.list({ status: 'all' }).find((row) => row.id === id) || null; },
+    cleanup: () => inbox.cleanup(),
+    close() { closed = true; if (timer) clearTimeout(timer); timer = null; },
+  };
 }
