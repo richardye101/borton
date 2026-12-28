@@ -47,6 +47,19 @@ export function createReviewInbox({ filePath, receiptDir, now = Date.now } = {})
     if (!row || !['plaid', 'legacy_import'].includes(row.source)) throw new Error('Import review not found.');
     return row;
   };
+  const requeueReceipts = (ids, nextAt) => {
+    if (!Array.isArray(ids) || !ids.length || ids.length > 100 || ids.some((id) => typeof id !== 'string') || new Set(ids).size !== ids.length) throw new Error('Choose one or more unique receipts to reprocess.');
+    const rows = ids.map((id) => state.reviews.find((entry) => entry.id === id));
+    if (rows.some((row) => !row || row.source !== 'receipt')) throw new Error('Receipt review not found.');
+    if (rows.some((row) => row.status === 'completed' || row.status === 'processing' || row.operation?.status === 'pending')) throw new Error('A selected receipt cannot be reprocessed.');
+    if (rows.some((row) => !row.imagePath || !fs.existsSync(row.imagePath))) throw new Error('A selected receipt image is no longer available.');
+    for (const row of rows) {
+      for (const key of ['merchant', 'date', 'total', 'currency', 'subtotal', 'tax', 'card_last4', 'line_items', 'review_warnings', 'amountCents', 'accountId', 'account', 'candidates', 'proposal', 'localOcr', 'lastError', 'nextAt']) delete row[key];
+      Object.assign(row, { status: 'queued', candidates: [], nextAt, updatedAt: now() });
+    }
+    save();
+    return rows.map(publicRow);
+  };
   let recovered = false;
   for (const row of state.reviews) {
     if (row.source === 'receipt' && row.status === 'processing') {
@@ -144,6 +157,8 @@ export function createReviewInbox({ filePath, receiptDir, now = Date.now } = {})
       const row = state.reviews.find((entry) => entry.id === id); if (!row || row.source !== 'receipt') throw new Error('Receipt review not found.');
       Object.assign(row, { status: 'retrying', lastError: String(error || ''), nextAt, updatedAt: now() }); save(); return publicRow(row);
     },
+    requeueReceipt(id, nextAt = now()) { return requeueReceipts([id], nextAt)[0]; },
+    requeueReceipts(ids, nextAt = now()) { return requeueReceipts(ids, nextAt); },
     failReceipt(id, error) {
       const row = state.reviews.find((entry) => entry.id === id); if (!row || row.source !== 'receipt') throw new Error('Receipt review not found.');
       Object.assign(row, { status: 'failed', lastError: String(error || ''), nextAt: null, updatedAt: now() }); save(); return publicRow(row);

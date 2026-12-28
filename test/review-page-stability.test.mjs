@@ -95,6 +95,12 @@ test('uses the focused inbox for open Reviews and keeps the selected row stable'
   assert.match(reviews, /onConfirm=\{onConfirm\}/);
 });
 
+test('keeps a receipt deep link selected while review rows are still loading', async () => {
+  const inbox = await source('../frontend/src/routes/Inbox.svelte');
+
+  assert.match(inbox, /if \(selectedId && rows\.length && !rows\.some\(\(row\) => row\.id === selectedId\)\)/);
+});
+
 test('shows terminal receipt failures in the active panel with an ignore action', async () => {
   const [reviews, panel] = await Promise.all([
     source('../frontend/src/routes/Reviews.svelte'),
@@ -132,4 +138,18 @@ test('shows the transaction date in the review queue and active panel', async ()
 
   assert.match(queue, /\{row\.date\}/);
   assert.match(panel, /\{row\.date\}/);
+});
+
+test('shows the OCR receipt crop and provides an accessible full-size preview', async () => {
+  const panel = await source('../frontend/src/components/reviews/ReviewPanel.svelte');
+
+  assert.match(panel, /row\.image\?\.available/);
+  assert.match(panel, /\/api\/receipts\/\$\{encodeURIComponent\(row\.id\)\}\/image/);
+  assert.match(panel, /OCR crop/);
+  assert.match(panel, /View full-size crop/);
+  assert.match(panel, /on:error=\{onReceiptImageError\}/);
+  assert.match(panel, /Could not load the receipt image\./);
+  assert.match(panel, />Try again<\/button>/);
+  assert.match(panel, /receiptImageRetry \+= 1/);
+  assert.match(panel, /on:close=\{restoreReceiptFocus\}/);
 });

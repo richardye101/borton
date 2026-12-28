@@ -17,11 +17,17 @@ export function createReviewService({ actual, inbox, receiptQueue, categorySugge
     ...(row.resolution ? { resolution: { action: row.resolution.action || '', transactionId: row.resolution.transactionId || '', status: row.resolution.status || row.operation?.result?.status || 'complete' } } : {}),
     image: { available: Boolean(row.imagePath), ...(row.imageExpiresAt && !row.imageExpiredAt ? { expiresAt: row.imageExpiresAt } : {}), ...(row.imageExpiredAt ? { expiredAt: row.imageExpiredAt } : {}) },
   });
+  const reviewRow = (row) => {
+    const { imagePath, mime, hash, ...safeRow } = row;
+    return row.source === 'receipt'
+      ? { ...safeRow, image: { available: Boolean(imagePath) && !row.imageExpiredAt } }
+      : safeRow;
+  };
   const suggestions = async (query) => {
     const result = inbox.list(query);
     const rows = Array.isArray(result) ? result : result.rows;
     const suggested = await Promise.all(rows.map(async (row) => ({
-      ...row,
+      ...reviewRow(row),
       candidates: await Promise.all((row.candidates || []).map(async (candidate) => {
         const decision = (row.source === 'receipt' ? (await tev?.matches({ review: row, candidate }))?.receiptMatch : (await tev?.matches({ review: row, candidate }))?.duplicate);
         return decision ? { ...candidate, tev: { [row.source === 'receipt' ? 'receiptMatch' : 'duplicate']: decision } } : candidate;
@@ -200,6 +206,16 @@ export function createReviewService({ actual, inbox, receiptQueue, categorySugge
       if (!row || row.source !== 'receipt' || row.status !== 'failed') throw new Error('Choose a failed receipt to retry.');
       if (!receiptQueue) throw new Error('Receipt retries are unavailable.');
       return receiptQueue.retry(id);
+    },
+    reprocessReceipt({ id } = {}) {
+      const row = find(id);
+      if (!row || row.source !== 'receipt') throw new Error('Receipt review not found.');
+      if (!receiptQueue) throw new Error('Receipt reprocessing is unavailable.');
+      return receiptQueue.reprocess([id])[0];
+    },
+    reprocessReceipts({ ids } = {}) {
+      if (!receiptQueue) throw new Error('Receipt reprocessing is unavailable.');
+      return { rows: receiptQueue.reprocess(ids).map((row) => ({ id: row.id, status: row.status })) };
     },
     stageReceipts(files = []) {
       if (!receiptQueue) throw new Error('Receipt uploads are unavailable.');

@@ -27,7 +27,7 @@
   let reviewQueue;
   let reviewPanel;
 
-  $: if (selectedId && !rows.some((row) => row.id === selectedId)) selectedId = '';
+  $: if (selectedId && rows.length && !rows.some((row) => row.id === selectedId)) selectedId = '';
   $: selected = rows.find((row) => row.id === selectedId) || null;
   $: if (selectedId && selectedId !== linkedSelection && rows.some((row) => row.id === selectedId)) { linkedSelection = selectedId; void openLinkedReview(); }
 

@@ -78,6 +78,7 @@ export function createWebServer({ auth, app = {}, staticDir, allowedRemote = [],
     'POST /api/reviews/reset-imported-tuition': 'resetImportedTuitionCategory',
     'POST /api/reviews/later': 'stageReviewLater',
     'POST /api/reviews/receipts': 'uploadReceipts',
+    'POST /api/receipts/reprocess': 'reprocessReceipts',
     'POST /api/reviews/categorization/resolve': 'resolveCategorization',
   };
   const server = http.createServer(async (req, res) => {
@@ -132,12 +133,12 @@ export function createWebServer({ auth, app = {}, staticDir, allowedRemote = [],
         if (req.method === 'POST' && !auth.verifyCsrf(auth.issueCsrf(session), req.headers['x-csrf-token'])) return json(res, 403, { error: 'Invalid CSRF token.' });
         const dynamic = url.pathname.match(/^\/api\/plaid\/connections\/([^/]+)\/(mapping|sync|reconnect-token|disconnect)$/);
         const reviewDynamic = url.pathname.match(/^\/api\/reviews\/([^/]+)\/(resolve|propose|confirm)$/);
-        const receiptDynamic = url.pathname.match(/^\/api\/receipts\/([^/]+)\/retry$/);
+        const receiptDynamic = url.pathname.match(/^\/api\/receipts\/([^/]+)\/(retry|reprocess)$/);
         const aiJob = url.pathname.match(/^\/api\/ai\/jobs\/([^/]+)$/);
         const dynamicHandlers = { mapping: 'plaidMapping', sync: 'plaidSync', 'reconnect-token': 'plaidReconnectToken', disconnect: 'plaidDisconnect' };
         const reviewHandlers = { resolve: 'resolveReview', propose: 'proposeReview', confirm: 'confirmReview' };
         if ((dynamic || reviewDynamic || receiptDynamic || aiJob) && req.method !== 'POST' && !aiJob) return json(res, 405, { error: 'Method not allowed.' });
-        const handler = dispatch[`${req.method} ${url.pathname}`] || (dynamic ? dynamicHandlers[dynamic[2]] : reviewDynamic ? reviewHandlers[reviewDynamic[2]] : receiptDynamic ? 'retryReceipt' : aiJob ? 'aiJob' : undefined);
+        const handler = dispatch[`${req.method} ${url.pathname}`] || (dynamic ? dynamicHandlers[dynamic[2]] : reviewDynamic ? reviewHandlers[reviewDynamic[2]] : receiptDynamic ? receiptDynamic[2] === 'retry' ? 'retryReceipt' : 'reprocessReceipt' : aiJob ? 'aiJob' : undefined);
         if (dynamic) payload.id = decodeURIComponent(dynamic[1]);
         if (receiptDynamic) payload.id = decodeURIComponent(receiptDynamic[1]);
         if (reviewDynamic) payload.id = decodeURIComponent(reviewDynamic[1]);
