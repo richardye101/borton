@@ -18,7 +18,7 @@ const RECEIPT_ITEM_SCHEMA = {
     card_last4: { type: 'STRING', description: 'Last 4 digits of the card if printed (e.g. from "VISA ****1234"), else empty string' },
     line_items: { type: 'ARRAY', items: { type: 'OBJECT', properties: { name: { type: 'STRING', description: 'Short item name' }, quantity: { type: 'NUMBER', description: 'Printed quantity only; do not infer from department or item codes' }, unit_price: { type: 'NUMBER', description: 'Printed price for one unit, if shown' }, total: { type: 'NUMBER', description: 'Final price for this receipt line, including quantity' } }, required: ['name', 'total'] }, description: 'Purchased items with their final line prices, including quantity. Exclude subtotals, tax, tips, and discounts.' },
   },
-  required: ['merchant', 'total'],
+  required: ['merchant', 'date', 'total', 'currency', 'card_last4', 'line_items'],
 };
 
 export const RECEIPT_SCHEMA = {
@@ -87,7 +87,7 @@ export function createReceiptExtractor({ generate, localExtract, maxBytes = 10 *
         catch (error) { if (error instanceof EmmyOcrPermanentError) throw error; }
       }
       return generate([
-        { text: 'Extract every separate purchase receipt visible in this image into the receipts array. Assume this is an Ontario, Canada purchase and use CAD unless another currency is clearly printed. A receipt is a distinct proof of purchase, not a duplicate copy, coupon, subtotal, or line item. Use the printed grand total for total. For each line_items entry, provide the short item name and final printed line price, including quantity. Report quantity and unit_price only when clearly printed; never interpret a department or item code as quantity. Exclude subtotal, tax, tip, discounts, and coupons from line_items. Return a printed subtotal and tax when present. If a card last-4 is not printed, return an empty string for card_last4. Return one array entry for an ordinary single receipt.' },
+        { text: 'Extract each separate purchase receipt visible in this image into the receipts array. Assume this is an Ontario, Canada purchase and use CAD unless another currency is clearly printed. A receipt is a distinct proof of purchase, not a duplicate copy, coupon, subtotal, or line item. Return exactly one entry for one receipt. Use the printed grand total. Read the printed purchase date and normalize it as YYYY-MM-DD; do not use the photo metadata date. If the printed date cannot be read, return an empty string for date. Return the final four card digits only when printed, otherwise an empty string for card_last4. For each line_items entry, provide the short item name and final printed line price, including quantity. Report quantity and unit_price only when clearly printed; never interpret a department or item code as quantity. Exclude subtotal, tax, tip, discounts, and coupons from line_items. Return printed subtotal and tax when present, and do not infer them. Use an empty line_items array only when no purchased items can be read.' },
         { inlineData: { mimeType: mime, data: buffer.toString('base64') } },
       ], RECEIPT_SCHEMA);
     },

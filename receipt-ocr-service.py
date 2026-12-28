@@ -65,7 +65,7 @@ SCHEMA = {
                         },
                     },
                 },
-                "required": ["merchant", "total"],
+            "required": ["merchant", "date", "total", "currency", "card_last4", "line_items"],
                 "additionalProperties": False,
             },
         },
@@ -77,12 +77,15 @@ SCHEMA = {
 PROMPT = (
     "Read this full receipt image and return its structured purchase data. "
     "It is an Ontario, Canada purchase: use CAD unless another currency is clearly printed. "
-    "Return one entry for the one receipt. Use its printed grand total. "
+    "Return exactly one entry for the one receipt. Use its printed grand total. "
+    "Read the purchase date from the receipt and normalize it as YYYY-MM-DD; do not use the photo's metadata date. "
+    "If the printed purchase date cannot be read, return an empty date string. "
+    "Return the last four card digits only when clearly printed; otherwise return an empty card_last4 string. "
     "Include each purchased item and its final printed line total, including quantity. "
     "Report quantity and unit price only when clearly printed; never infer quantity from a department, "
     "style, or item code. Exclude subtotal, tax, tips, discounts, and coupons from item lines. "
-    "Return printed subtotal and tax when present. Use an empty string for a date or card suffix that "
-    "is not visible, and an empty line_items array only when no purchased items can be read. "
+    "Return printed subtotal and tax when present; do not infer them from the total. "
+    "Return an empty line_items array only when no purchased items can be read. "
     "Do not guess or silently correct illegible values."
 )
 
@@ -153,14 +156,14 @@ def validate_response(payload):
         if not isinstance(receipt["merchant"], str) or not receipt["merchant"].strip() or not is_number(receipt["total"]) or receipt["total"] <= 0:
             raise ValidationError("Receipt merchant and total are invalid.")
         receipt["merchant"] = receipt["merchant"].strip()
-        if "date" in receipt:
-            if not isinstance(receipt["date"], str):
-                raise ValidationError("Receipt date is invalid.")
-            if receipt["date"]:
-                try:
-                    dt.date.fromisoformat(receipt["date"])
-                except ValueError as exc:
-                    raise ValidationError("Receipt date must be YYYY-MM-DD.") from exc
+        raw_date = receipt.get("date", "")
+        if not isinstance(raw_date, str):
+            raise ValidationError("Receipt date is invalid.")
+        try:
+            receipt["date"] = dt.date.fromisoformat(raw_date).isoformat() if raw_date else ""
+        except ValueError:
+            receipt["date"] = ""
+        receipt["card_last4"] = receipt.get("card_last4", "")
         currency = receipt.get("currency") or "CAD"
         if not isinstance(currency, str) or not re.fullmatch(r"[A-Z]{3}", currency):
             raise ValidationError("Receipt currency is invalid.")
@@ -183,6 +186,10 @@ def validate_response(payload):
                     raise ValidationError(f"Receipt line item {key} is invalid.")
         receipt["line_items"] = items
         warnings = []
+        if not receipt["date"]:
+            warnings.append("Purchase date could not be read; verify it against the receipt.")
+        if not items:
+            warnings.append("No purchased item lines were extracted; verify them against the receipt.")
         subtotal = receipt.get("subtotal")
         tax = receipt.get("tax")
         if subtotal is not None and tax is not None and abs(round(subtotal + tax, 2) - round(receipt["total"], 2)) > 0.02:
