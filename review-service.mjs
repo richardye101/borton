@@ -17,11 +17,17 @@ export function createReviewService({ actual, inbox, receiptQueue, categorySugge
     ...(row.resolution ? { resolution: { action: row.resolution.action || '', transactionId: row.resolution.transactionId || '', status: row.resolution.status || row.operation?.result?.status || 'complete' } } : {}),
     image: { available: Boolean(row.imagePath), ...(row.imageExpiresAt && !row.imageExpiredAt ? { expiresAt: row.imageExpiresAt } : {}), ...(row.imageExpiredAt ? { expiredAt: row.imageExpiredAt } : {}) },
   });
+  const reviewRow = (row) => {
+    const { imagePath, mime, hash, ...safeRow } = row;
+    return row.source === 'receipt'
+      ? { ...safeRow, image: { available: Boolean(imagePath) && !row.imageExpiredAt } }
+      : safeRow;
+  };
   const suggestions = async (query) => {
     const result = inbox.list(query);
     const rows = Array.isArray(result) ? result : result.rows;
     const suggested = await Promise.all(rows.map(async (row) => ({
-      ...row,
+      ...reviewRow(row),
       candidates: await Promise.all((row.candidates || []).map(async (candidate) => {
         const decision = (row.source === 'receipt' ? (await tev?.matches({ review: row, candidate }))?.receiptMatch : (await tev?.matches({ review: row, candidate }))?.duplicate);
         return decision ? { ...candidate, tev: { [row.source === 'receipt' ? 'receiptMatch' : 'duplicate']: decision } } : candidate;

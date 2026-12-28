@@ -15,7 +15,7 @@ test('extracts JPEG and HEIC images with the shared multi-receipt request', asyn
 
   assert.equal(result.receipts[0].merchant, 'Corner Store');
   assert.equal(calls.length, 1);
-  assert.match(calls[0].parts[0].text, /every separate purchase receipt/i);
+  assert.match(calls[0].parts[0].text, /each separate purchase receipt/i);
   assert.equal(calls[0].parts[1].inlineData.mimeType, 'image/heic');
   assert.equal(calls[0].parts[1].inlineData.data, Buffer.from('receipt').toString('base64'));
   assert.equal(calls[0].schema.properties.receipts.type, 'ARRAY');

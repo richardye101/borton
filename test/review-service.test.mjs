@@ -50,6 +50,13 @@ test('preserves a paged review response while adding transient tev suggestions',
   });
 });
 
+test('exposes an available receipt image in review rows without leaking its file path', async () => {
+  const row = { id: 'receipt:one', source: 'receipt', status: 'new', merchant: 'Corner Store', date: '2026-12-10', amountCents: 1234, imagePath: '/private/receipts/receipt-hash', mime: 'image/jpeg', hash: 'receipt-hash' };
+  const reviews = createReviewService({ actual: {}, inbox: { list: () => [row] } });
+
+  assert.deepEqual(await reviews.suggestions(), [{ id: 'receipt:one', source: 'receipt', status: 'new', merchant: 'Corner Store', date: '2026-12-10', amountCents: 1234, image: { available: true }, candidates: [] }]);
+});
+
 test('sends the owner-selected category and note only with an import decision', async () => {
   const writes = [];
   const actual = { async applyReview(row) { writes.push(row); return { status: 'complete', transactionId: 'actual-1' }; } };
